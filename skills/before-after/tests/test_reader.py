@@ -93,7 +93,8 @@ function drive(f) {
   var row = shown(para), sides = row.querySelectorAll(".side");
   log.split = { sides: sides.length, before_del: sides[0].querySelectorAll("del").length, before_ins: sides[0].querySelectorAll("ins").length,
                 after_del: sides[1].querySelectorAll("del").length, after_ins: sides[1].querySelectorAll("ins").length,
-                cell: marks.filter(function (el) { return el.tagName === "TD"; }).map(function (el) { return seen(shown(el)) && !seen(el); }) };
+                cell: marks.filter(function (el) { return el.tagName === "TD"; }).map(function (el) { return seen(shown(el)) && !seen(el); }),
+                was: [].map.call(d.querySelector("main p.was").nextElementSibling.querySelectorAll(".side"), function (x) { return x.textContent.trim(); }) };
   /* 第二段代碼在並排時，兩欄各自看得到的行號 */
   log.code_numbers = [].map.call(shown(marks.filter(function (el) { return el.classList.contains("code"); })[1]).querySelectorAll(".side"), function (s) {
     return [].filter.call(s.querySelectorAll("pre i"), seen).map(function (i) { return parseInt(i.textContent, 10); });
@@ -119,6 +120,16 @@ function drive(f) {
   log.theme.push(root.getAttribute("data-theme"), w.getComputedStyle(d.body).color);
   click("theme");
   log.theme.push(root.getAttribute("data-theme"), w.getComputedStyle(d.body).color);
+
+  /* 自己捲動：捲動事件平常晚一步才到，這裡直接送出，讓下面讀到的是捲完之後的計數 */
+  function scrolled(move) { move(); w.dispatchEvent(new w.Event("scroll")); return state(); }
+  log.link_again = after(function () { d.querySelector('.lead a[href="#c3"]').click(); });
+  log.nudged = scrolled(function () { w.scrollBy(0, 6); });
+  log.to_top = scrolled(function () { w.scrollTo(0, 0); });
+  log.to_fifth = scrolled(function () { under_bar(marks[4]); });
+  log.then_next = after(function () { click("next"); });
+  log.to_end = scrolled(function () { w.scrollTo(0, root.scrollHeight); });
+  log.last_in_view = marks.filter(function (el) { return seen(shown(el)) && shown(el).getBoundingClientRect().top < w.innerHeight; }).length;
   return log;
 }
 addEventListener("load", function () {
@@ -287,6 +298,26 @@ class ReaderTest(unittest.TestCase):
             self.assertEqual(sorted(s["now"] for s in walk), sorted("c%d" % i for i in range(1, log["count"] + 1)))
             for s in walk:
                 self.assertOnScreen(s, "並排")
+        self.at_each_width(verify)
+
+    def test_count_follows_the_readers_own_scrolling(self):
+        def verify(log):
+            n = log["count"]
+            self.assertEqual(log["nudged"]["now"], "c3", "剛跳到的那一處還在畫面上，捲一點點不該換")
+            self.assertEqual(log["to_top"]["pos"], "共 %d 處" % n, "捲回頁首，還沒讀到任何一處")
+            self.assertIsNone(log["to_top"]["now"])
+            self.assertEqual(log["to_fifth"]["pos"], "第 5 處／共 %d 處" % n)
+            self.assertEqual(log["to_fifth"]["now"], "c5")
+            self.assertEqual(log["then_next"]["now"], "c6", "計數寫第 5 處，下一處就是第 6 處")
+            self.assertOnScreen(log["then_next"])
+            self.assertEqual(log["to_end"]["pos"], "第 %d 處／共 %d 處" % (log["last_in_view"], n))
+        self.at_each_width(verify)
+
+    def test_side_by_side_says_where_a_moved_paragraph_was_only_on_the_before_side(self):
+        def verify(log):
+            before, after = log["split"]["was"]
+            self.assertIn("搬到了", before)
+            self.assertEqual(after, "", "改後那一欄在這個位置沒有東西，不重複那句說明")
         self.at_each_width(verify)
 
     def test_dark_is_switched_by_hand(self):

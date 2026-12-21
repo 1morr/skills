@@ -308,6 +308,12 @@ figure img { cursor: zoom-in; }
     c.setAttribute("data-side", name);
     return c;
   }
+  function blank(name) {
+    var c = doc.createElement("div");
+    c.className = "side";
+    c.setAttribute("data-side", name);
+    return c;
+  }
   function split() {
     built = true;
     [].slice.call(main.querySelectorAll("main > *, main > .same > *")).filter(leaf).forEach(function (el) {
@@ -316,7 +322,8 @@ figure img { cursor: zoom-in; }
       [].forEach.call(el.querySelectorAll(":scope > .gut"), function (x) { x.remove(); });
       [].forEach.call(el.querySelectorAll(":scope > .no, :scope > .tag"), function (x) { row.appendChild(x.cloneNode(true)); });
       row.appendChild(side(el, "改前", "ins, .add", "add"));
-      row.appendChild(side(el, "改後", "del, .del", "del"));
+      /* 「原本在這裡的一段搬到了…」講的是改前：改後那一欄在這個位置沒有東西，留空 */
+      row.appendChild(el.classList.contains("was") ? blank("改後") : side(el, "改後", "del, .del", "del"));
       el.classList.add("m");
       if (same) el.classList.add("eq");
       el.parentNode.insertBefore(row, el.nextSibling);
@@ -397,6 +404,32 @@ figure img { cursor: zoom-in; }
     else if (step > 0) for (i = 0; i < n && shown(marks[i]).getBoundingClientRect().top < y; i++);
     else for (i = n - 1; i >= 0 && shown(marks[i]).getBoundingClientRect().bottom > y; i--);
     jump((i + n) % n);
+  }
+
+  /* 自己捲動時，計數跟著讀到的位置走。目前這一處還在畫面上方三成以內就不換。離開了，就從那一帶的
+     幾處裡挑離它最近的；那一帶沒有，就是最後一個捲過頭的；一個都還沒到就回到「共 N 處」。
+     捲到頁尾時後面幾處到不了那條線，算最後一個露出來的。
+     按上一處、下一處或切換檢視造成的捲動不算。 */
+  function follow() {
+    var y = floor(), end = scrollY + innerHeight >= root.scrollHeight - 2;
+    var line = end ? innerHeight - 1 : y + (innerHeight - y) * 0.3, near = [], p = -1, i, el, r;
+    if (parked !== null && Math.abs(scrollY - parked) <= 2) return;
+    if (at >= 0) {
+      r = shown(marks[at]).getBoundingClientRect();
+      if (r.bottom > y && r.top <= line) return;
+    }
+    for (i = 0; i < marks.length; i++) {
+      el = shown(marks[i]);
+      if (!seen(el)) continue;
+      r = el.getBoundingClientRect();
+      if (r.bottom <= y) p = i;
+      else if (r.top <= line) near.push(i);
+    }
+    if (near.length) {
+      p = end ? near[near.length - 1] : near[0];
+      if (!end && at >= 0) near.forEach(function (k) { if (Math.abs(k - at) < Math.abs(p - at)) p = k; });
+    }
+    if (p !== at) { at = p; paint(); }
   }
 
   /* 切換檢視前記下讀到哪裡，切換後把那一塊（或代替它的那一塊）放回頁首下方同一個距離：
@@ -511,6 +544,7 @@ figure img { cursor: zoom-in; }
   });
   addEventListener("scroll", function () {
     win.style.setProperty("--a", (scrollY / root.scrollHeight).toFixed(4));
+    follow();
   }, { passive: true });
   addEventListener("resize", map);
   addEventListener("load", map);
