@@ -52,7 +52,8 @@
 
 用 neon 實跑的做法：
 
-- 被測的 agent 和扮演使用者的 agent 都用 Antigravity 的 neon，各自開在 Orca 的子 session。新增 skill 或大改時，至少一個情境另外在 Codex 跑一次。Claude 不當被測對象。
+- 所有角色都用 Antigravity 的 neon，各自開在 Orca 的子 session：被測的 agent、扮演使用者的 agent，以及「換一個 harness 接手」這類情境裡接手的那個 agent（開一個全新的 neon 對話）。
+- 其他 harness 沒有實跑：在回報裡把「Claude Code 和 Codex 上能不能載入、能不能接手」列為未驗證。
 - 被測的 skill 裝在測試項目自己的 skill 目錄（各 harness 的位置自己查證）。
 - 先寫下這個情境應該看到什麼，再跑。照劇本模擬的結果另外標明，不算實跑。
 - 扮演使用者的 agent：回話很短，大多回「照建議」。
