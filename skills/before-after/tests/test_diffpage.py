@@ -217,6 +217,53 @@ class TextTest(Case):
         self.assertIn("<del>tram</del><ins>bus</ins>", diffpage.inline(pairs[0][0][1], pairs[0][1][1])[2])
 
 
+def pdf(path, lines):
+    """一頁 PDF：lines 是 [(x, y, 文字)]，Helvetica 11pt。"""
+    stream = "\n".join("BT /F1 11 Tf %d %d Td (%s) Tj ET" % line for line in lines).encode("latin-1")
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream)]
+    out, offsets = b"%PDF-1.4\n", []
+    for n, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (n, body)
+    xref = len(out)
+    out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref
+    Path(path).write_bytes(out)
+
+
+@unittest.skipUnless(importlib.util.find_spec("pymupdf"), "要 PyMuPDF：uv run --no-project --with pymupdf python3 -m unittest …")
+class PdfTest(Case):
+    WORDS = "The camp runs for three days and every first year student is welcome to join us at the centre".split()
+
+    def layout(self, name, columns, words=None):
+        words = words or self.WORDS
+        per = 4 if columns == 1 else 2  # 每行幾個字：兩欄時每行短一半
+        rows = [" ".join(words[i:i + per]) for i in range(0, len(words), per)]
+        half = -(-len(rows) // columns)
+        pdf(self.dir / name, [(72 + (i // half) * 240, 760 - (i % half) * 16, r) for i, r in enumerate(rows)])
+        return name
+
+    def test_same_text_in_two_columns_is_no_text_change_and_the_pictures_lead(self):
+        a, b = self.layout("a.pdf", 1), self.layout("b.pdf", 2)
+        code, text, page = self.run_spec(lead="版面 #1", parts=[self.doc_part(a, b)])
+        self.assertEqual(code, 0, text)
+        self.assertIn("共 1 處（文字與表格 0、畫面 1）", text)
+        self.assertIn('<div class="vis chg" id="c1">', page)
+        self.assertLess(page.index('class="vis chg"'), page.index('class="same"'))
+
+    def test_changed_word_in_reflowed_pdf_is_marked_and_pictures_follow_unnumbered(self):
+        words = [w.replace("three", "four") for w in self.WORDS]
+        a, b = self.layout("a.pdf", 1), self.layout("b.pdf", 2, words)
+        code, text, page = self.run_spec(lead="x", parts=[self.doc_part(a, b)])
+        self.assertEqual(code, 0, text)
+        self.assertIn("共 1 處（文字與表格 1）", text)
+        self.assertIn("<del>three</del><ins>four</ins>", page)
+        self.assertLess(page.index('id="c1"'), page.index('<div class="vis">'))
+
+
 class SpecTest(Case):
     def setUp(self):
         super().setUp()
