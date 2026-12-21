@@ -94,6 +94,10 @@ function drive(f) {
   log.split = { sides: sides.length, before_del: sides[0].querySelectorAll("del").length, before_ins: sides[0].querySelectorAll("ins").length,
                 after_del: sides[1].querySelectorAll("del").length, after_ins: sides[1].querySelectorAll("ins").length,
                 cell: marks.filter(function (el) { return el.tagName === "TD"; }).map(function (el) { return seen(shown(el)) && !seen(el); }) };
+  /* 第二段代碼在並排時，兩欄各自看得到的行號 */
+  log.code_numbers = [].map.call(shown(marks.filter(function (el) { return el.classList.contains("code"); })[1]).querySelectorAll(".side"), function (s) {
+    return [].filter.call(s.querySelectorAll("pre i"), seen).map(function (i) { return parseInt(i.textContent, 10); });
+  });
   log.side_walk = marks.map(function () { return after(function () { click("next"); }); });
   press("data-view", "merged");
 
@@ -144,6 +148,7 @@ def build_page(folder):
     (folder / "b.md").write_text("\n\n".join(after), encoding="utf-8")
     (folder / "a.js").write_text("\n".join(code), encoding="utf-8")
     code[9], code[59] = "line 10 changed", "line 60 changed"
+    code.insert(10, "line 10b, new")  # 多一行：之後每一行在新檔的行號都比舊檔多 1
     (folder / "b.js").write_text("\n".join(code), encoding="utf-8")
     (folder / "walk.html").write_text("<table><tr><th>例子</th><th>前</th><th>後</th></tr><tr><td>甲</td><td>1</td><td>2</td></tr></table>", encoding="utf-8")
     spec = {"title": "閱讀器測試", "scope": {"before": "a", "after": "b"}, "lead": "先看 #3 和 #5。",
@@ -267,6 +272,13 @@ class ReaderTest(unittest.TestCase):
             self.assertEqual(s["cell"], [True], "並排時表格裡改過的那一格沒有對應到畫面上的格子")
             if log["width"] > 720:
                 self.assertEqual(log["plain"][0]["sides"], 2, "寬螢幕並排時，沒改的段落兩欄都要有")
+        self.at_each_width(verify)
+
+    def test_each_side_of_the_code_shows_its_own_line_numbers(self):
+        def verify(log):
+            before, after = log["code_numbers"]
+            self.assertEqual(before, list(range(57, 64)), "改前那一欄要用舊檔的行號，中間不跳號")
+            self.assertEqual(after, list(range(58, 65)), "改後那一欄要用新檔的行號")
         self.at_each_width(verify)
 
     def test_next_works_in_side_by_side(self):

@@ -195,6 +195,18 @@ class TextTest(Case):
         self.assertIn("另有 1 段改動沒有列出", page)
         self.assertEqual(self.run_spec(parts=[dict(part, only=[3])])[0], 1)
 
+    def test_code_context_lines_carry_both_line_numbers(self):
+        lines = ["line %d" % i for i in range(1, 41)]
+        a = self.write("a.py", "\n".join(lines))
+        del lines[4]
+        lines[28] = "changed"  # 舊檔第 30 行，新檔第 29 行
+        b = self.write("b.py", "\n".join(lines))
+        code, text, page = self.run_spec(lead="x", parts=[{"kind": "code", "label": "a.py", "before": a, "after": b, "only": [2]}])
+        self.assertEqual(code, 0, text)
+        self.assertIn('<i class="o">  29  </i><i>  28  </i>line 29\n', page, "沒改的行要同時帶舊檔和新檔的行號")
+        self.assertIn('<i>  30 -</i>', page)
+        self.assertIn('<i>  29 +</i>', page)
+
     def test_same_text_split_differently_is_unchanged_when_loose(self):
         A = [("p", "Getting there Take the tram.", 0)]
         B = [("p", "Getting there", 0), ("p", "Take the tram.", 0)]

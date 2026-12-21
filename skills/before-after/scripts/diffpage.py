@@ -486,7 +486,8 @@ class Page:
             for i in range(max(first - CONTEXT, 0), min(last + CONTEXT + 1, len(rows))):
                 a, b = rows[i]
                 if a and b and a[1] == b[1]:
-                    lines.append("<i>%4d  </i>%s\n" % (nums[i][1], esc(b[1])))
+                    # 沒改的行帶兩個行號：合併和「改後」那一欄顯示新檔的，並排的「改前」那一欄顯示舊檔的
+                    lines.append('<i class="o">%4d  </i><i>%4d  </i>%s\n' % (nums[i][0], nums[i][1], esc(b[1])))
                     continue
                 x, y, _ = inline(a[1], b[1]) if a and b else (esc(a[1]) if a else "", esc(b[1]) if b else "", "")
                 if a:
