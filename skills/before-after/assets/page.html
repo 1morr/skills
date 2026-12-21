@@ -116,7 +116,11 @@ tr.same, .all .tw:has(tr.same)::after { display: none; }
   .top, main { padding-left: .75rem; padding-right: .75rem; }
   #bar { padding: .4rem .75rem; }
   #bar .ttl { display: none; }
-  #pos { flex: 1 1 auto; }
+  #side { margin-right: auto; }
+}
+@media (max-width: 480px) {
+  #bar .w { display: none; }  /* 手機寬只留箭頭，五個控制排成一列 */
+  #prev, #next { min-width: 2.6rem; }
 }
 </style>
 </head>
@@ -129,9 +133,9 @@ tr.same, .all .tw:has(tr.same)::after { display: none; }
   <span class="ttl"><!--TITLE--></span>
   <button id="mode" type="button" title="收起或展開沒改動的段落">顯示全文</button>
   <button id="side" type="button" title="合併成一欄，或前後並排">並排</button>
-  <button id="prev" type="button" title="上一處（鍵盤 p 或 k）">↑ 上一處</button>
+  <button id="prev" type="button" aria-label="上一處" title="上一處（鍵盤 p 或 k）">↑<span class="w"> 上一處</span></button>
   <span id="pos"></span>
-  <button id="next" type="button" title="下一處（鍵盤 n 或 j）">↓ 下一處</button>
+  <button id="next" type="button" aria-label="下一處" title="下一處（鍵盤 n 或 j）">↓<span class="w"> 下一處</span></button>
 </nav>
 <main>
 <!--BODY-->
