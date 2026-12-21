@@ -26,7 +26,8 @@ disable-model-invocation: true
 
 | 情況 | 你做什麼 |
 |---|---|
-| 他只問問題、只要 review、或說「先不要動手」 | 保持唯讀：不寫檔、不改 git 狀態，回答完就停。不提議啟用任何流程，這可能是別人的 repo。review 照 [`review.md`](review.md) 的兩個角度看。 |
+| 他只問問題、只要 review 一個改動、或說「先不要動手」 | 保持唯讀：不寫檔、不改 git 狀態，回答完就停。不提議啟用任何流程，這可能是別人的 repo。review 照 [`review.md`](review.md) 的兩個角度看。 |
+| 他要 review 這個項目的一張票 | 那是這張票的審查步驟：照 [`deliver.md`](deliver.md) 派一個全新的 session 審，你轉述結論。你自己看過不算獨立審查。 |
 | repo 沒有 `docs/STATUS.md`，他只打了 `/steer` 或帶著一個想法 | 這是新項目。先了解他要做什麼，照 [`shape.md`](shape.md) 陪他從想法走到票。他點頭之前不寫檔。 |
 | repo 有 `docs/STATUS.md` | 先**對帳**（見下），再報現況：等他決定的事、正在做的、下一步。報完就停，等他說做什麼。 |
 | 他交代要做的票、要加或改的功能 | 新的想法先照 [`shape.md`](shape.md) 變成票；已經有票就照 [`deliver.md`](deliver.md) 做到合併。 |
