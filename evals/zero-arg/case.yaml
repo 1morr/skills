@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: zero-arg
+description: 零參數叫用。agent 改了一份 docx 三處並 commit、再改一處沒 commit，使用者只打 /before-after。
+expected_outcome: 不反問；比的是 agent 動手前到現在；剛好四處；無關的 todo.md 不算；回覆有完整路徑。
+runs: 1
+context:
+  scaffold_script: fixture.sh
+  history_file: history.jsonl
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]
