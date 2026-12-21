@@ -27,17 +27,32 @@ diffpage, check = load("diffpage"), load("check")
 PROBE = """<!doctype html><meta charset="utf-8"><body>%s<pre id="result"></pre><script>
 function drive(f) {
   var w = f.contentWindow, d = f.contentDocument, log = { width: +f.width };
-  var bar = d.getElementById("bar"), pos = d.getElementById("pos");
+  var bar = d.getElementById("bar"), pos = d.getElementById("pos"), heads = d.querySelector(".colhead");
   var marks = [].slice.call(d.querySelectorAll("main .chg[id]"));
-  function floor() { return bar.getBoundingClientRect().bottom; }
-  function shown(el) { return el.getClientRects().length ? el : el.nextElementSibling; }
+  function seen(el) { return el.getClientRects().length > 0; }
+  function floor() { return Math.max(bar.getBoundingClientRect().bottom, seen(heads) ? heads.getBoundingClientRect().bottom : 0); }
+  /* 並排時原本那一塊收起來，畫面上是拆出來的那一列，或那一列裡的同一格 */
+  function shown(el) {
+    if (seen(el)) return el;
+    var alts = [].filter.call(d.querySelectorAll('main [data-c="' + el.id + '"]'), seen), a = alts[alts.length - 1];
+    return !a ? el : a.parentNode.classList.contains("row") ? a.parentNode : a;
+  }
   function top(el) { return shown(el).getBoundingClientRect().top; }
+  /* 離工具列（並排時含欄頭）下緣多遠：讀的人看到的位置 */
+  function depth(el) { return top(el) - floor(); }
   function click(id) { d.getElementById(id).click(); }
+  function press(attr, value) { d.querySelector("[" + attr + '="' + value + '"]').click(); }
+  function pressed(attr) { return d.querySelector("[" + attr + '][aria-pressed="true"]').getAttribute(attr); }
   function key(k) { d.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true })); }
+  /* 目標左上角那一點上，最上層的元素是不是目標自己：被工具列或欄頭蓋住就不是 */
+  function uncovered(el) {
+    var r = el.getBoundingClientRect(), hit = d.elementFromPoint(r.left + Math.min(r.width / 2, 40), r.top + Math.min(r.height / 2, 10));
+    return !!hit && (el.contains(hit) || hit.contains(el));
+  }
   function state() {
-    var now = d.querySelector(".now"), r = now ? shown(now).getBoundingClientRect() : null;
+    var now = d.querySelector(".now"), el = now ? shown(now) : null, r = el ? el.getBoundingClientRect() : null;
     return { now: now ? now.id : null, pos: pos.textContent, top: r && r.top, bottom: r && r.bottom,
-             floor: floor(), height: w.innerHeight, y: w.scrollY };
+             floor: floor(), height: w.innerHeight, y: w.scrollY, uncovered: !!el && uncovered(el) };
   }
   function after(act) { act(); return state(); }
   function under_bar(el) { w.scrollBy(0, top(el) - floor() - 2); }
@@ -56,26 +71,50 @@ function drive(f) {
 
   var para = marks.filter(function (el) { return el.tagName === "P"; })[2], t0;
   under_bar(para);
-  t0 = top(para);
-  log.hold = ["mode", "side", "mode", "side"].map(function (id) {
-    click(id);
-    return { did: id, body: d.body.className, moved: top(para) - t0, seen: shown(para).getClientRects().length > 0 };
+  t0 = depth(para);
+  log.hold = [["data-scope", "all"], ["data-view", "split"], ["data-scope", "changes"], ["data-view", "merged"]].map(function (b) {
+    press(b[0], b[1]);
+    return { did: b[1], body: d.body.className, moved: depth(para) - t0, seen: seen(shown(para)), pressed: pressed(b[0]) };
   });
-  click("side");
-  log.side_next = [after(function () { click("next"); }), after(function () { click("next"); })];
-  click("side");
 
-  click("mode");
-  var fold = [].slice.call(d.querySelectorAll("div.same")).filter(function (x) { return x.children.length > 4; })[0];
-  var inner = fold.children[3];
+  /* 讀的是一段沒改的文字：切並排、切回來，它都留在原位 */
+  press("data-scope", "all");
+  var plain = [].filter.call(d.querySelectorAll("main .same > p"), seen)[20];
+  under_bar(plain);
+  t0 = plain.getBoundingClientRect().top - floor();
+  press("data-view", "split");
+  var twin = seen(plain) ? plain : plain.nextElementSibling;
+  log.plain = [{ moved: twin.getBoundingClientRect().top - floor() - t0, seen: seen(twin), sides: twin.querySelectorAll(".side").length }];
+  press("data-view", "merged");
+  log.plain.push({ moved: plain.getBoundingClientRect().top - floor() - t0, seen: seen(plain) });
+  press("data-scope", "changes");
+
+  press("data-view", "split");
+  var row = shown(para), sides = row.querySelectorAll(".side");
+  log.split = { sides: sides.length, before_del: sides[0].querySelectorAll("del").length, before_ins: sides[0].querySelectorAll("ins").length,
+                after_del: sides[1].querySelectorAll("del").length, after_ins: sides[1].querySelectorAll("ins").length,
+                cell: marks.filter(function (el) { return el.tagName === "TD"; }).map(function (el) { return seen(shown(el)) && !seen(el); }) };
+  log.side_walk = marks.map(function () { return after(function () { click("next"); }); });
+  press("data-view", "merged");
+
+  press("data-scope", "all");
+  var fold = [].slice.call(d.querySelectorAll("div.same")).filter(function (x) { return x.querySelectorAll(":scope > p").length > 4; })[0];
+  var inner = fold.querySelectorAll(":scope > p")[3];
   under_bar(inner);
   t0 = top(inner);
-  click("mode");
-  log.fold = { moved: fold.getBoundingClientRect().top - t0, hidden: inner.getClientRects().length === 0 };
+  press("data-scope", "changes");
+  log.fold = { moved: fold.getBoundingClientRect().top - t0, hidden: !seen(inner) };
   t0 = fold.getBoundingClientRect().top;
   fold.click();
-  log.unfold = { moved: fold.getBoundingClientRect().top - t0, open: inner.getClientRects().length > 0 };
-  log.labels = [d.getElementById("mode").textContent, d.getElementById("side").textContent];
+  log.unfold = { moved: fold.getBoundingClientRect().top - t0, open: seen(inner) };
+  log.end = [pressed("data-scope"), pressed("data-view")];
+
+  var root = d.documentElement;
+  log.theme = [root.getAttribute("data-theme")];
+  click("theme");
+  log.theme.push(root.getAttribute("data-theme"), w.getComputedStyle(d.body).color);
+  click("theme");
+  log.theme.push(root.getAttribute("data-theme"), w.getComputedStyle(d.body).color);
   return log;
 }
 addEventListener("load", function () {
@@ -153,10 +192,11 @@ class ReaderTest(unittest.TestCase):
                 verify(log)
 
     def assertOnScreen(self, s, msg=""):
-        """目標的上緣在工具列下面；整個放得進畫面，或太高時貼著工具列。"""
+        """目標的上緣在工具列下面、沒被蓋住；整個放得進畫面，或太高時貼著工具列。"""
         self.assertIsNotNone(s["now"], msg)
         self.assertGreaterEqual(s["top"], s["floor"] - 1, "%s 被工具列蓋住：%s" % (msg, s))
         self.assertTrue(s["bottom"] <= s["height"] + 1 or s["top"] - s["floor"] < 40, "%s 不在畫面上：%s" % (msg, s))
+        self.assertTrue(s["uncovered"], "%s 那個位置上最上層的不是目標：%s" % (msg, s))
 
     def test_next_walks_every_stop_and_each_one_is_on_screen(self):
         def verify(log):
@@ -164,7 +204,7 @@ class ReaderTest(unittest.TestCase):
             self.assertEqual(n, 9)
             self.assertEqual(log["start"], "共 9 處")
             self.assertEqual([s["now"] for s in log["next"]], ["c%d" % i for i in range(1, n + 1)])
-            self.assertEqual([s["pos"] for s in log["next"]], ["第 %d / %d 處" % (i, n) for i in range(1, n + 1)])
+            self.assertEqual([s["pos"] for s in log["next"]], ["第 %d 處／共 %d 處" % (i, n) for i in range(1, n + 1)])
             for s in log["next"]:
                 self.assertOnScreen(s, "下一處")
             self.assertGreater(len(set(round(s["y"]) for s in log["next"])), n - 3, "頁面幾乎沒有捲動")
@@ -196,29 +236,52 @@ class ReaderTest(unittest.TestCase):
     def test_link_in_the_lead_jumps_to_that_stop(self):
         def verify(log):
             self.assertEqual(log["link"]["now"], "c3")
-            self.assertEqual(log["link"]["pos"], "第 3 / %d 處" % log["count"])
+            self.assertEqual(log["link"]["pos"], "第 3 處／共 %d 處" % log["count"])
             self.assertOnScreen(log["link"], "開頭的連結")
         self.at_each_width(verify)
 
     def test_switching_views_keeps_the_reading_position(self):
         def verify(log):
             self.assertEqual([h["body"].split() for h in log["hold"]], [["all"], ["all", "sbs"], ["sbs"], []])
+            self.assertEqual([h["pressed"] for h in log["hold"]], ["all", "split", "changes", "merged"])
             for h in log["hold"]:
                 self.assertTrue(h["seen"], h)
-                self.assertLess(abs(h["moved"]), 1.5, "切換「%s」後讀到的那一段跑掉了：%s" % (h["did"], h))
+                self.assertLess(abs(h["moved"]), 1.5, "切到「%s」後讀到的那一段跑掉了：%s" % (h["did"], h))
+            for h in log["plain"]:
+                self.assertTrue(h["seen"], h)
+                self.assertLess(abs(h["moved"]), 1.5, "沒改的那一段在切並排時跑掉了：%s" % h)
             self.assertLess(abs(log["fold"]["moved"]), 1.5, log["fold"])
             self.assertTrue(log["fold"]["hidden"])
             self.assertLess(abs(log["unfold"]["moved"]), 1.5, log["unfold"])
             self.assertTrue(log["unfold"]["open"])
-            self.assertEqual(log["labels"], ["顯示全文", "並排"])
+            self.assertEqual(log["end"], ["changes", "merged"])
+        self.at_each_width(verify)
+
+    def test_side_by_side_puts_old_words_on_one_side_and_new_words_on_the_other(self):
+        def verify(log):
+            s = log["split"]
+            self.assertEqual(s["sides"], 2)
+            self.assertGreater(s["before_del"], 0)
+            self.assertGreater(s["after_ins"], 0)
+            self.assertEqual((s["before_ins"], s["after_del"]), (0, 0), "改前那一欄出現新增的字，或改後那一欄出現刪去的字")
+            self.assertEqual(s["cell"], [True], "並排時表格裡改過的那一格沒有對應到畫面上的格子")
+            if log["width"] > 720:
+                self.assertEqual(log["plain"][0]["sides"], 2, "寬螢幕並排時，沒改的段落兩欄都要有")
         self.at_each_width(verify)
 
     def test_next_works_in_side_by_side(self):
         def verify(log):
-            a, b = log["side_next"]
-            self.assertNotEqual(a["now"], b["now"])
-            self.assertOnScreen(a, "並排")
-            self.assertOnScreen(b, "並排")
+            walk = log["side_walk"]
+            self.assertEqual(sorted(s["now"] for s in walk), sorted("c%d" % i for i in range(1, log["count"] + 1)))
+            for s in walk:
+                self.assertOnScreen(s, "並排")
+        self.at_each_width(verify)
+
+    def test_dark_is_switched_by_hand(self):
+        def verify(log):
+            start, dark, dark_ink, light, light_ink = log["theme"]
+            self.assertEqual((start, dark, light), ("light", "dark", "light"))
+            self.assertNotEqual(dark_ink, light_ink)
         self.at_each_width(verify)
 
 

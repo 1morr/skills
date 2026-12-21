@@ -274,10 +274,11 @@ class SpecTest(Case):
         scope = {"before": "commit abc1234（動手前）", "after": "現在的工作區", "note": "沒列入 todo.md"}
         code, text, page = self.run_spec(lead="x", scope=scope, parts=[self.part])
         self.assertEqual(code, 0, text)
-        top = page[page.index("<body>"):page.index('id="bar"')]
-        self.assertIn("<b>前</b>commit abc1234（動手前）", top)
-        self.assertIn("<b>後</b>現在的工作區", top)
+        top = page[page.index("<body>"):page.index("<main>")]
+        self.assertIn("<dt>改前</dt><dd>commit abc1234（動手前）</dd>", top)
+        self.assertIn("<dt>改後</dt><dd>現在的工作區</dd>", top)
         self.assertIn("沒列入 todo.md", top)
+        self.assertLess(top.index("<dt>改前</dt>"), top.index('class="lead"'), "比的是哪兩個狀態要排在開頭那句話前面")
         self.assertIn("已寫出 %s" % diffpage.page_of(self.dir), text)
 
     def test_page_is_not_written_without_scope(self):
@@ -338,7 +339,7 @@ class SpecTest(Case):
         code, text, page = self.run_spec(lead="x", parts=[self.part], judgement=["#1 值得學"])
         self.assertEqual(code, 0, text)
         self.assertLess(page.index('id="c1"'), page.index("<h2>我的判斷</h2>"))
-        self.assertRegex(page, r'<ul class="judge"><li><a href="#c1">第 1 處</a> 值得學<span class="src guess">判斷</span>')
+        self.assertRegex(page, r'<section class="verdict"><h2>我的判斷</h2><p class="note">這一區是看法.*<ul class="judge"><li><a href="#c1">第 1 處</a> 值得學</li>')
 
     def test_lead_cannot_point_at_a_change_that_does_not_exist(self):
         code, text, _ = self.run_spec(lead="看 #7", parts=[self.part])

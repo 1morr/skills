@@ -372,8 +372,8 @@ class Page:
         if a is None or b is None:
             n = self.add("表 %d（整張%s）" % (ti, "新增" if b else "刪除"), "" if b else flat(a), flat(b) if b else "")
             body = "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % esc(c) for c in r) for r in (b or a)[1])
-            return '<div class="tw">%s<table class="chg %s" id="c%d">%s</table></div>' % (
-                self.mark(n), "add" if b else "del", n, body), True
+            return '<div class="tbl chg %s" id="c%d">%s<div class="tw"><table>%s</table></div></div>' % (
+                "add" if b else "del", n, self.mark(n), body), True
         out, ia, ib, changed = [], 0, 0, False
         rows = align_rows(a[1], b[1])
         ha, hb, cols, whole = (a[1] or [[]])[0], (b[1] or [[]])[0], [], {}
@@ -418,7 +418,7 @@ class Page:
                 cells = "".join("<td>%s</td>" % esc(c) for c in row)
                 out.append('<tr class="chg %s" id="c%d"><td>%s</td>%s</tr>' % ("add" if y else "del", n, self.mark(n), cells))
                 changed = True
-        return '<div class="tw"><table>%s</table></div>' % "".join(out), changed
+        return '<div class="tbl"><div class="tw"><table>%s</table></div></div>' % "".join(out), changed
 
     def doc(self, A, B, loose=False):
         items, ti, moves, landed = [], 0, {}, {}  # items：(HTML, 有沒有改, 標題層級)
@@ -496,20 +496,22 @@ class Page:
                     new.append(b[1])
                     lines.append('<span class="add"><i>%4d +</i>%s</span>' % (nums[i][1], y))
             n = self.add("%s 第 %d 段（第 %d 行起）" % (label, h, nums[first][1]), "\n".join(old), "\n".join(new), "code")
-            out.append('<pre class="chg" id="c%d">%s\n%s</pre>' % (n, self.mark(n), "".join(lines)))
+            out.append('<div class="code chg" id="c%d">%s<pre>%s</pre></div>' % (n, self.mark(n), "".join(lines)))
         hidden = len(hunks) - len(only) if only else 0
         if hidden:
             self.notes.append("「%s」另有 %d 段改動沒有列出" % (label, hidden))
             out.append('<p class="note">這個檔另有 %d 段改動沒有列出。</p>' % hidden)
         return "".join(out)
 
-    def visual(self, before, after, label, how, numbered=True):
+    def visual(self, before, after, label, how, numbered=True, cap=True):
+        """cap=False：這一節的小標已經是 label，圖上面不再重複一次。"""
         pair_html = '<div class="pair">%s%s</div><p class="note how">取得方式：%s</p>' % (
-            media(before, "前"), media(after, "後"), esc(how))
+            media(before, "改前"), media(after, "改後"), esc(how))
         if not numbered:
             return '<div class="vis"><p class="cap">%s</p>%s</div>' % (esc(label), pair_html)
         n = self.add("畫面：%s" % label, "", "", "visual")
-        return '<div class="vis chg" id="c%d"><p class="cap">%s%s</p>%s</div>' % (n, self.mark(n), esc(label), pair_html)
+        head = '<p class="cap">%s%s</p>' % (self.mark(n), esc(label)) if cap else self.mark(n)
+        return '<div class="vis chg" id="c%d">%s%s</div>' % (n, head, pair_html)
 
     def pdf_pages(self, before, after, label, numbered):
         """比兩份 PDF 每一頁的畫面，回傳有差異的頁的並排 HTML。"""
@@ -580,14 +582,15 @@ def build(spec, base):
                 raise Fail("sketch「%s」只放靜態的 HTML 片段，不放 script、style、link、iframe 和 on… 事件" % label)
             n = page.add("示意：%s" % label, "", "", "sketch")
             body.append('<section class="sketch chg" id="c%d"><p class="cap">%s<span class="tag">示意</span>'
-                        '用例子走過前後兩版；這一節是手寫的，不是程式比出來的改動。</p>%s</section>' % (n, page.mark(n), frag))
+                        '用例子走過前後兩版；這一節是手寫的，不是程式比出來的改動。</p><div class="frag">%s</div></section>'
+                        % (n, page.mark(n), frag))
             continue
         if before is None and after is None:
             raise Fail("「%s」前後兩邊都沒有給" % label)
         if kind == "visual":
             if not part.get("how"):
                 raise Fail("visual「%s」缺 how：寫出這份證據是怎麼取得的" % label)
-            body.append(page.visual(before, after, label, part["how"]))
+            body.append(page.visual(before, after, label, part["how"], cap=False))
             continue
         if part.get("how"):
             body.append('<p class="note how">取得方式：%s</p>' % esc(part["how"]))
@@ -619,22 +622,24 @@ def render(spec, page, body):
     scope = spec.get("scope") or {}
     if not (scope.get("before") and scope.get("after")):
         raise Fail("spec 缺 scope.before 或 scope.after：寫明這次比的是哪兩個狀態（哪個 commit、哪個檔、哪個時間點）")
-    top = '<span class="b"><b>前</b>%s</span><span class="a"><b>後</b>%s</span>' % (esc(scope["before"]), esc(scope["after"]))
+    row = '<div%s><dt>%s</dt><dd>%s</dd></div>'
+    top = row % ("", "改前", esc(scope["before"])) + row % ("", "改後", esc(scope["after"]))
     if scope.get("note"):
-        top += "<small>%s</small>" % esc(scope["note"])
-    lead = page.tally() + "。" + link(spec["lead"], total)
+        top += row % (' class="more"', "備註", esc(scope["note"]))
+    lead = '<span class="tally">%s。</span>%s' % (page.tally(), link(spec["lead"], total))
     reasons = []
     for r in spec.get("reasons") or []:
         if not (r.get("source") or r.get("guess")):
             raise Fail("原因「%s」沒有 source；沒有出處就標 \"guess\": true，或拿掉" % r.get("text"))
-        tag = '<span class="src guess">推測</span>' if r.get("guess") else '<span class="src">來源：%s</span>' % esc(r["source"])
-        reasons.append("<li>%s%s</li>" % (link(r.get("text", ""), total), tag))
+        text = link(r.get("text", ""), total)
+        reasons.append('<li><span class="guess">推測</span>%s</li>' % text if r.get("guess")
+                       else '<li>%s<span class="src">來源：%s</span></li>' % (text, esc(r["source"])))
     if reasons:
-        body += '<h2>為什麼改</h2><ul class="reasons">%s</ul>' % "".join(reasons)
+        body += '<section class="why"><h2>為什麼改</h2><ul class="reasons">%s</ul></section>' % "".join(reasons)
     views = [j if isinstance(j, str) else j.get("text", "") for j in spec.get("judgement") or []]
     if views:
-        body += ('<h2>我的判斷</h2><p class="note">這一區是看法，不是改動本身；改了什麼以上面算出來的標記為準。</p>'
-                 '<ul class="judge">%s</ul>' % "".join('<li>%s<span class="src guess">判斷</span></li>' % link(v, total) for v in views))
+        body += ('<section class="verdict"><h2>我的判斷</h2><p class="note">這一區是看法，不是改動本身；改了什麼以上面算出來的標記為準。</p>'
+                 '<ul class="judge">%s</ul></section>' % "".join("<li>%s</li>" % link(v, total) for v in views))
     shell = (Path(__file__).resolve().parent.parent / "assets" / "page.html").read_text(encoding="utf-8")
     return shell.replace("<!--TITLE-->", esc(spec.get("title") or "前後對照")).replace(
         "<!--SCOPE-->", top).replace("<!--LEAD-->", lead).replace("<!--BODY-->", body)
