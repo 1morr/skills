@@ -299,11 +299,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.get("/api/state", {"If-None-Match": headers["ETag"]})[0], 304)
         self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
 
-    def test_ping_names_the_repos_so_a_newer_copy_can_take_them_over(self):
+    def test_ping_says_what_is_shown_and_which_copy_serves_it(self):
         info = json.loads(self.get("/api/ping")[1].decode("utf-8"))
         self.assertEqual(info["app"], dashboard.APP)
         self.assertEqual(info["repos"], [self.repo.root, self.other.root])
         self.assertEqual(info["source"], dashboard.SOURCE_HASH)
+        self.assertEqual(info["home"], dashboard.HERE)
+        self.assertFalse(dashboard.stale(info))
+        self.assertTrue(dashboard.stale(dict(info, home=None, source="an-older-server")), "a server from before it said where it runs")
 
     def test_refuses_requests_that_are_not_local(self):
         self.assertEqual(self.get("/api/state", {"Host": "evil.example"})[0], 403)
@@ -366,6 +369,79 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(len(keys), 2)
         self.assertEqual(len(set(keys)), 2)
         self.assertEqual(keys[0], "pick-a-time")
+
+
+class EnsureTests(unittest.TestCase):
+    """Two installed copies of the skill share one dashboard: whoever started it keeps it."""
+
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+        self.repo.build()
+        self.base = tempfile.mkdtemp(prefix="dashboard-copies-")
+        self.addCleanup(shutil.rmtree, self.base, True)
+        skill = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        self.copies = {}
+        for name in ("first", "second"):
+            self.copies[name] = os.path.join(self.base, name)
+            for part in ("scripts", "assets"):
+                shutil.copytree(os.path.join(skill, part), os.path.join(self.copies[name], part),
+                                ignore=shutil.ignore_patterns("__pycache__"))
+        self.edit("second", "/* another version */")
+        probe = ThreadingHTTPServer(("127.0.0.1", 0), dashboard.Handler)
+        self.port = probe.server_address[1]
+        probe.server_close()
+        self.addCleanup(self.stop)
+
+    def edit(self, name, text):
+        with open(os.path.join(self.copies[name], "assets", "dashboard.js"), "a") as handle:
+            handle.write("\n" + text + "\n")
+
+    def ensure(self, name, *repos):
+        env = dict(os.environ, STEER_DASHBOARD_ORCA="off")
+        done = subprocess.run([sys.executable, os.path.join(self.copies[name], "scripts", "dashboard.py"), "ensure",
+                               "--port", str(self.port)] + list(repos), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=env, cwd=self.base, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return dashboard.ping(self.port)
+
+    def stop(self):
+        info = dashboard.ping(self.port)
+        if info:
+            try:
+                os.kill(int(info["pid"]), 15)
+            except OSError:
+                pass
+
+    def served_from(self, info):
+        return os.path.realpath(info["home"])
+
+    def test_another_copy_adds_its_repo_and_leaves_the_running_one_alone(self):
+        first = self.ensure("first")
+        other = Repo("second-project")
+        self.addCleanup(other.close)
+        other.build()
+        after = self.ensure("second", other.root)
+        self.assertEqual(after["pid"], first["pid"], "a different copy must not take the dashboard over")
+        self.assertIn(os.path.realpath(other.root), [os.path.realpath(r) for r in after["repos"]])
+
+    def test_the_running_copy_is_restarted_when_its_own_files_change(self):
+        first = self.ensure("first", self.repo.root)
+        self.edit("first", "/* updated in place */")
+        after = self.ensure("second")
+        self.assertNotEqual(after["pid"], first["pid"])
+        self.assertEqual(self.served_from(after), os.path.realpath(os.path.join(self.copies["first"], "scripts")))
+        self.assertIn(os.path.realpath(self.repo.root), [os.path.realpath(r) for r in after["repos"]], "keeps what it showed")
+
+    def test_page_survives_its_copy_being_deleted_and_the_next_ensure_takes_over(self):
+        first = self.ensure("first", self.repo.root)
+        shutil.rmtree(self.copies["first"])
+        with urllib.request.urlopen("http://127.0.0.1:%d/assets/dashboard.js" % self.port, timeout=10) as reply:
+            self.assertEqual(reply.status, 200, "the page keeps loading from what the server read at start")
+        after = self.ensure("second")
+        self.assertNotEqual(after["pid"], first["pid"])
+        self.assertEqual(self.served_from(after), os.path.realpath(os.path.join(self.copies["second"], "scripts")))
+        self.assertIn(os.path.realpath(self.repo.root), [os.path.realpath(r) for r in after["repos"]])
 
 
 def dashboard_png():

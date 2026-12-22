@@ -12,7 +12,9 @@
 顯示哪些項目：命令列給的 repo 和之後用 `ensure` 加進來的，加上 Orca 列出的每個
 git repo（`orca repo list --json`），再加上伺服器啟動時所在的 repo。只有帶
 docs/STATUS.md 的才會出現。設 STEER_DASHBOARD_ORCA=off 就不問 Orca。
-這支腳本或頁面的檔更新之後，再跑一次 `ensure` 會換成新版，並接手舊版正在顯示的項目。
+整台電腦共用一個伺服器，誰先啟動就由那一份副本服務；另一份副本來 `ensure` 只把項目加進去。
+正在服務的那一份自己的檔更新了，再跑一次 `ensure`（哪一份來跑都行）會從它的位置重新啟動，
+並接手原本顯示的項目；它被刪掉了，就改由來跑的這一份接手。頁面的檔在啟動時讀進記憶體。
 
 輸出：`ensure` 印一行網址（失敗時印原因，結束碼 1）；`state` 印 JSON。
 頁面本身是 ../assets/dashboard.{html,css,js}。
@@ -52,10 +54,14 @@ NOISY_FILE = re.compile(r"(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|pu
 git = docs_check.git
 
 
-def source_hash():
+PAGE_FILES = ("dashboard.html", "dashboard.css", "dashboard.js")
+
+
+def source_hash(home=HERE):
+    """Hash of the files a copy of this script serves from; home is that copy's scripts folder."""
     digest = hashlib.sha1()
-    for path in [os.path.abspath(__file__), os.path.join(HERE, "docs_check.py")] + [
-            os.path.join(ASSETS, name) for name in ("dashboard.html", "dashboard.css", "dashboard.js")]:
+    for path in [os.path.join(home, "dashboard.py"), os.path.join(home, "docs_check.py")] + [
+            os.path.join(os.path.dirname(home), "assets", name) for name in PAGE_FILES]:
         try:
             with open(path, "rb") as handle:
                 digest.update(handle.read())
@@ -575,7 +581,8 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["favicon.ico"]:
                 return self.send(204, b"", "image/x-icon")
             if parts == ["api", "ping"]:
-                return self.send(200, json.dumps({"app": APP, "pid": os.getpid(), "source": SOURCE_HASH, "repos": list(State.extra)}))
+                return self.send(200, json.dumps({"app": APP, "pid": os.getpid(), "source": SOURCE_HASH, "home": HERE,
+                                                  "repos": list(State.extra)}))
             if parts == ["api", "state"]:
                 body = json.dumps(all_state(), ensure_ascii=False)
                 tag = '"%s"' % hashlib.sha1(re.sub(r'"now": \d+', "", body).encode("utf-8")).hexdigest()[:16]
@@ -597,10 +604,9 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def asset(self, name):
-        if name not in ("dashboard.html", "dashboard.css", "dashboard.js"):
+        if name not in PAGE:
             return self.send(404, "not found", "text/plain; charset=utf-8")
-        with open(os.path.join(ASSETS, name), "rb") as handle:
-            data = handle.read()
+        data = PAGE[name]
         ctype = {"html": "text/html", "css": "text/css", "js": "text/javascript"}[name.rsplit(".", 1)[1]]
         self.send(200, data, ctype + "; charset=utf-8")
 
@@ -653,11 +659,27 @@ def port_busy(port):
         sock.close()
 
 
+def stale(info):
+    """Whether the running server no longer matches the copy it was started from.
+
+    Another copy with different contents is not a reason to replace it: two installed
+    versions would otherwise keep killing each other's server.
+    """
+    home = info.get("home")
+    if not home:  # a server from before it reported where it runs: the old rule
+        return info.get("source") != SOURCE_HASH
+    return not os.path.isfile(os.path.join(home, "dashboard.py")) or source_hash(home) != info.get("source")
+
+
 def cmd_ensure(port, repos):
     url = "http://127.0.0.1:%d/" % port
     repos = [repo_root(r) or os.path.realpath(r) for r in repos] or ([repo_root(os.getcwd())] if repo_root(os.getcwd()) else [])
     info = ping(port)
-    if info and info.get("app") == APP and info.get("source") != SOURCE_HASH:
+    launcher = os.path.abspath(__file__)
+    if info and info.get("app") == APP and stale(info):
+        theirs = os.path.join(info.get("home") or "", "dashboard.py")
+        if info.get("home") and os.path.isfile(theirs):
+            launcher = theirs  # its own copy was updated in place: it stays the one that serves
         repos = repos + [r for r in info.get("repos", []) if r not in repos and os.path.isdir(r)]  # keep what it was showing
         try:  # an older copy is running: replace it, but only kill a process that really is this script serving
             pid = int(info["pid"])
@@ -686,7 +708,7 @@ def cmd_ensure(port, repos):
         return 1
     log_path = os.path.join(os.environ.get("TMPDIR", "/tmp"), "steer-dashboard-%d.log" % port)
     log = open(log_path, "ab")
-    subprocess.Popen([sys.executable, os.path.abspath(__file__), "serve", "--port", str(port)] + repos,
+    subprocess.Popen([sys.executable, launcher, "serve", "--port", str(port)] + repos,
                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=os.path.expanduser("~"))
     for _ in range(50):
         if ping(port):
@@ -731,7 +753,19 @@ def main(argv=None):
     return 2
 
 
+def read_page():
+    page = {}
+    for name in PAGE_FILES:
+        try:
+            with open(os.path.join(ASSETS, name), "rb") as handle:
+                page[name] = handle.read()
+        except OSError:  # the script was copied without its page: `state` still works
+            pass
+    return page
+
+
 SOURCE_HASH = source_hash()
+PAGE = read_page()
 
 if __name__ == "__main__":
     sys.exit(main())
