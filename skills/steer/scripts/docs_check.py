@@ -23,7 +23,7 @@ error 是格式讀不懂；warn 是檔案讀得懂，但資料缺了或過期了
 或者它在最新一個 `Reconciled: <sha>` 指到的 commit 之前（含那一個）。
 
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
-  docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified
+  docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try 可有可無）
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
   docs/tickets/NNN-slug.md     檔頭：status、phase、reviewed、blocked
                                標題：# <票名>、## Request、## Done when、## Evidence
@@ -602,10 +602,10 @@ def bullet_items(text):
     return items
 
 
-def waiting_items(status_doc):
-    """Bullets under ## Waiting on you: [{"ref": "004" or None, "text": ...}]."""
+def waiting_items(status_doc, section="Waiting on you"):
+    """Bullets under ## Waiting on you (or another section): [{"ref": "004" or None, "text": ...}]."""
     out = []
-    for item in bullet_items(status_doc.section("Waiting on you")):
+    for item in bullet_items(status_doc.section(section)):
         match = REF.match(item)
         out.append({"ref": match.group(1) if match else None,
                     "text": item[match.end():].strip() if match else item})

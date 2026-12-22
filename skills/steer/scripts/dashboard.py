@@ -356,6 +356,8 @@ def project_state(key, root):
 
     arch = read(root, "docs/ARCHITECTURE.md")
     diagrams = re.findall(r"```mermaid\n(.*?)```", arch or "", re.S)
+    flow = read(root, "docs/WORKFLOW.md")
+    trying = docs_check.waiting_items(status, "Try") if status else []
     nxt = status.section("Next") if status else None
     plain = "\n".join(l for l in (nxt or "").splitlines() if not l.strip().startswith(">"))
     doc_link = linker(key, root, "docs")
@@ -368,7 +370,10 @@ def project_state(key, root):
                        docs_check.bullet_items(status.section("Unverified") if status else "")],
         "phases": project.phases, "tickets": tickets, "decisions": decisions, "retros": retros,
         "changelog": render(body_of(docs_check.Doc("", read(root, "CHANGELOG.md") or "")), linker(key, root, "")),
-        "workflow": render(body_of(docs_check.Doc("", read(root, "docs/WORKFLOW.md") or "")), doc_link),
+        "try": [{"ref": t["ref"], "html": inline(t["text"].replace("\n", " "), doc_link)} for t in trying],
+        "workflow": None if flow is None else {
+            "diagrams": re.findall(r"```mermaid\n(.*?)```", flow, re.S),
+            "html": render(re.sub(r"```mermaid\n.*?```", "", body_of(docs_check.Doc("", flow)), flags=re.S), doc_link)},
         "architecture": None if arch is None else {
             "diagrams": diagrams,
             "html": render(re.sub(r"```mermaid\n.*?```", "", body_of(docs_check.Doc("", arch)), flags=re.S), doc_link)},

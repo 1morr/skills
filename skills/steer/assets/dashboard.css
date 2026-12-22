@@ -299,3 +299,7 @@ td.fold { padding: 0 0 0 4px; }
   .work, .work caption, .work tbody, .work tr, .work td { display: block; } .work thead { display: none; } .work td { border: 0; padding: 1px 0; } .work tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .work td::before { content: attr(data-label) "　"; color: var(--soft); font-size: var(--small); }
 }
+
+/* what can be tried now: plain, because it never holds work up */
+.try-board { margin-top: 22px; } .try-board .c-no { width: 3.6em; } .try-board .c-text { max-width: 70ch; }
+.view-workflow .detail { max-width: none; } .view-workflow .md { max-width: 80ch; }

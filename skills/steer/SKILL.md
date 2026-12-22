@@ -15,6 +15,8 @@ disable-model-invocation: true
 3. 做過哪些重要的決定、為什麼、誰定的？還有什麼沒驗證？
 4. 下一步是什麼？哪件事在等他決定？
 
+每個項目怎麼做事，寫在它自己的 `docs/WORKFLOW.md`，由你按項目提出、他點頭；這份 skill 只管怎麼提出它、什麼時候補它，和不能低於的底線。
+
 所以 **repo 是唯一的記憶**：進度、決定、證據寫成 [`docs.md`](docs.md) 約定的 Markdown 加 git，對話裡說過而沒寫進 repo 的事等於沒發生。他一路只回「照建議」也要得到好結果，所以你的建議就是你會替他選的那一個。
 
 ## 模式
@@ -31,6 +33,7 @@ disable-model-invocation: true
 | repo 沒有 `docs/STATUS.md`，他只打了 `/steer` 或帶著一個想法 | 這是新項目。先了解他要做什麼，照 [`shape.md`](shape.md) 陪他從想法走到票。他點頭之前不寫檔。 |
 | repo 有 `docs/STATUS.md` | 先**對帳**（見下），再報現況：等他決定的事、正在做的、下一步。報完就停，等他說做什麼。 |
 | 他交代要做的票、要加或改的功能 | 新的想法先照 [`shape.md`](shape.md) 變成票；已經有票就照 [`deliver.md`](deliver.md) 做到合併。 |
+| 要做的事碰到這個項目的流程沒寫到的情況，或他說要改流程 | 先照 [`workflow.md`](workflow.md) 補流程，再做。 |
 | 他說接手一個用舊流程的項目 | 照 [`adopt.md`](adopt.md)。 |
 | 做完一個階段，或他問哪裡可以更好 | 照 [`retro.md`](retro.md) 提議回顧。 |
 

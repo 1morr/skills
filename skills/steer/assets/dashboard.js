@@ -418,10 +418,20 @@
     if (!p.retros.length) return h("p", { class: "missing" }, "還沒有做過回顧。");
     return h("article", { class: "detail" }, p.retros.map(function (r, i) { return h("details", { class: "decision", open: i === 0 ? "" : null }, h("summary", {}, mark("chev", 12), h("span", { class: "num" }, r.date || "日期讀不懂"), h("span", { class: "d-title" }, titled(r.title))), h("div", { class: "md", html: r.html })); }));
   }
-  function architecturePage(p) {
-    if (!p.architecture) return h("p", { class: "missing" }, mark("warn", 12), "這個項目沒有架構檔（docs/ARCHITECTURE.md）。");
-    return h("article", { class: "detail" }, p.architecture.diagrams.length ? p.architecture.diagrams.map(flowchart) : h("p", { class: "missing" }, mark("warn", 12), "架構檔裡沒有圖。"),
-      h("div", { class: "md", html: p.architecture.html }));
+  function drawnPage(doc, missing, noDiagram) {
+    if (!doc) return h("p", { class: "missing" }, mark("warn", 12), missing);
+    return h("article", { class: "detail" }, doc.diagrams.length ? doc.diagrams.map(flowchart) : h("p", { class: "missing" }, mark("warn", 12), noDiagram),
+      h("div", { class: "md", html: doc.html }));
+  }
+  function architecturePage(p) { return drawnPage(p.architecture, "這個項目沒有架構檔（docs/ARCHITECTURE.md）。", "架構檔裡沒有圖。"); }
+  function workflowPage(p) { return drawnPage(p.workflow, "這個項目沒有寫流程（docs/WORKFLOW.md）。", "流程檔裡沒有圖。"); }
+  // What can be tried right now. It never holds work up, so it sits apart from the things waiting on the owner.
+  function tryRows(p) {
+    var list = p["try"] || [];
+    if (!list.length) return null;
+    return h("table", { class: "board try-board" }, h("caption", {}, "現在可以試"), h("tbody", {}, list.map(function (t) {
+      return h("tr", {}, h("td", { class: "c-no" }, t.ref && ticket(p, t.ref) ? link("/p/" + p.key + "/t/" + t.ref, "ref", t.ref) : (t.ref || "")), h("td", { class: "c-text", html: t.html }));
+    })));
   }
 
   // ---------- a small flowchart drawer for the subset of Mermaid these docs use
@@ -557,10 +567,10 @@
     else if (r.view === "graph") body = graphView(r.p);
     else if (r.view === "decisions") body = decisionsPage(r.p);
     else if (r.view === "changelog") body = docPage(r.p.changelog, "還沒有變更紀錄。");
-    else if (r.view === "workflow") body = docPage(r.p.workflow, "這個項目沒有寫流程（docs/WORKFLOW.md）。");
+    else if (r.view === "workflow") body = workflowPage(r.p);
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
-    else body = [h("div", { class: "now-grid" }, needRows([r.p]), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
+    else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
       r.p.unverified.length ? h("table", { class: "board plain" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
     return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
       h("main", {}, r.p && !r.p.broken && r.view !== "missing" ? tabs(r) : null, h("div", { class: "content view-" + r.view }, body), r.p ? legend() : null)];
@@ -595,6 +605,6 @@
     if (open && !open.contains(e.target)) open.removeAttribute("open");
   });
   var resizing = null;
-  window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture") draw(true); }, 200); });
+  window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture" || route().view === "workflow") draw(true); }, 200); });
   poll(); setInterval(poll, 4000);
 })();
