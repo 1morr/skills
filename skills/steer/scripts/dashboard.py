@@ -307,6 +307,7 @@ def project_state(key, root):
             merges.setdefault(c["ticket"], []).append(c)
 
     tickets = []
+    checked_out = worktrees(root)
     for doc in project.tickets:
         link = linker(key, root, "docs/tickets")
         related, last = [], None
@@ -321,8 +322,18 @@ def project_state(key, root):
             related += [sha for sha in side.split() if sha not in related]
             last = max(last or 0, branch["time"])
         known = ("Request", "Done when", "Evidence")
+        # Work in progress lives on the ticket's own branch, so the main line carries no commits for it:
+        # a branch or checkout for the ticket means someone is on it, and that branch may say it is in review.
+        stage = doc.meta.get("status")
+        checkouts = [w for w in checked_out if w["ticket"] == doc.number]
+        if stage in ("todo", "doing") and (working or checkouts):
+            tips = [b["sha"] for b in working] + [w["sha"] for w in checkouts if w["sha"]]
+            there = [docs_check.Doc(doc.path, git(root, "show", "%s:%s" % (sha, doc.path)) or "").meta.get("status") for sha in tips]
+            stage = "review" if "review" in there else "doing"
+        feature = doc.meta.get("feature")
         tickets.append({
-            "number": doc.number, "title": doc.title or doc.path, "status": doc.meta.get("status"),
+            "number": doc.number, "title": doc.title or doc.path, "status": stage,
+            "feature": feature if isinstance(feature, str) and feature else None,
             "phase": doc.meta.get("phase"), "blocked": doc.meta.get("blocked"), "reviewed": doc.meta.get("reviewed"),
             "waiting": doc.number in waiting_refs, "path": doc.path, "afterFact": "after-the-fact" in doc.flags,
             "lead": render(doc.intro(), link), "needs": docs_check.needs_of(doc),
@@ -342,6 +353,7 @@ def project_state(key, root):
             "number": doc.number, "title": doc.title or doc.path, "status": doc.meta.get("status"),
             "by": doc.meta.get("decided-by"), "ratified": doc.meta.get("ratified") == "yes",
             "ticket": str(doc.meta["ticket"]).zfill(3) if doc.meta.get("ticket") else None,
+            "feature": doc.meta["feature"] if isinstance(doc.meta.get("feature"), str) and doc.meta["feature"] else None,
             "html": render(body_of(doc), linker(key, root, "docs/decisions")),
             "raw": doc.text if any(f.level == "error" for f in doc.findings) else None,
             "findings": [{"level": f.level, "code": f.code, "message": f.message} for f in doc.findings],
@@ -385,7 +397,7 @@ def project_state(key, root):
         "findings": [{"level": f.level, "path": f.path, "message": f.message, "code": f.code, "line": f.line}
                      for f in project.findings],
         "unread": [{"path": d.path, "text": d.text} for d in project.unread],
-        "commits": log, "direct": sorted(direct), "branches": open_branches, "worktrees": worktrees(root),
+        "commits": log, "direct": sorted(direct), "branches": open_branches, "worktrees": checked_out,
     }
 
 

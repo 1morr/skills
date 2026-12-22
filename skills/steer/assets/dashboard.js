@@ -456,10 +456,40 @@
     });
     return box;
   }
+  // A feature is a label tickets and decisions share; a decision tied to a ticket belongs to that ticket's feature.
+  function featureOf(p, d) { var t = d.ticket && ticket(p, d.ticket); return d.feature || (t && t.feature) || null; }
+  function features(p) {
+    var order = [], by = {}, slot = function (k) { if (!by[k]) { by[k] = { name: k, tickets: [], decisions: [] }; order.push(k); } return by[k]; };
+    p.tickets.forEach(function (t) { slot(t.feature || "").tickets.push(t); });
+    p.decisions.forEach(function (d) { var k = featureOf(p, d); if (k && d.status !== "superseded") slot(k).decisions.push(d); });
+    return order.filter(function (k) { return k; }).concat(by[""] ? [""] : []).map(function (k) { return by[k]; });
+  }
+  function featureState(f) {
+    var live = f.tickets.filter(function (t) { return t.status !== "dropped"; }), done = live.filter(function (t) { return t.status === "done"; }).length;
+    if (!live.length) return ["dropped", "不做了"];
+    if (live.some(function (t) { return t.status === "doing" || t.status === "review"; })) return ["doing", done ? "能用，正在改" : "正在做"];
+    if (!done) return ["todo", "還沒做"];
+    return ["done", done === live.length ? "能用" : "能用，還有 " + (live.length - done) + " 張票沒做"];
+  }
+  function featuresPage(p) {
+    var list = features(p);
+    if (!list.some(function (f) { return f.name; })) return h("p", { class: "missing" }, "這個項目的票還沒有標出屬於哪個功能。");
+    return h("article", { class: "detail" }, list.map(function (f) {
+      var state = f.name ? featureState(f) : null, nums = f.tickets.map(function (t) { return t.number; });
+      var trying = (p["try"] || []).filter(function (x) { return nums.indexOf(x.ref) !== -1; });
+      return h("section", { class: "feature" }, h("h2", {}, state ? mark(state[0], 14) : null, f.name || "還沒歸到功能的票", state ? h("span", { class: "f-state" }, state[1]) : null),
+        row("改過它的票", f.tickets.map(function (t) {
+          return h("div", { class: "f-ticket" }, link("/p/" + p.key + "/t/" + t.number, "chain-item", mark(ticketKind(t), 12), h("span", { class: "num" }, t.number), h("span", {}, titled(t.title))),
+            t.lead ? h("div", { class: "md f-lead", html: t.lead }) : null);
+        })),
+        trying.length ? row("現在可以試", trying.map(function (x) { return h("p", { html: x.html }); })) : null,
+        f.decisions.length ? row("決定", folded(f.decisions.map(function (d) { return decisionItem(d); }), "決定")) : null);
+    }));
+  }
   function decisionsPage(p) {
     var live = p.decisions.filter(function (d) { return d.status !== "superseded"; }), pending = pendingDecisions(p);
     var rest = live.filter(function (d) { return pending.indexOf(d) === -1; }), groups = {};
-    rest.forEach(function (d) { var k = d.ticket || ""; (groups[k] = groups[k] || []).push(d); });
+    rest.forEach(function (d) { var f = featureOf(p, d), k = f ? "1" + f : d.ticket ? "2" + d.ticket : "0"; (groups[k] = groups[k] || []).push(d); });
     if (!p.decisions.length) return h("p", { class: "missing" }, "還沒有記下任何決定。");
     var ask = pending.length > 6 ? "這 " + pending.length + " 個決定都追認" : "追認 " + pending.map(function (d) { return d.number; }).join("、");
     return h("article", { class: "detail" }, pending.length ? row([mark("need", 12), " 等你追認：agent 自己定的 " + pending.length + " 個決定"], [
@@ -467,8 +497,8 @@
         h("p", { class: "say" }, h("span", { class: "say-label" }, "可以這樣說"), h("q", {}, ask), copyButton(ask)),
         folded(pending.map(function (d) { return decisionItem(d, true); }), "等你追認的決定")], "ratify-row") : null,
       Object.keys(groups).sort().map(function (k) {
-        var t = k && ticket(p, k), list = groups[k], body = list.map(decisionItem);
-        return row(k ? "票 " + k + (t ? "　" + t.title : "") : "整個項目", folded(body, "決定"));
+        var name = k.slice(1), t = k[0] === "2" && ticket(p, name), list = groups[k], body = list.map(decisionItem);
+        return row(k[0] === "1" ? name : k[0] === "2" ? "票 " + name + (t ? "　" + t.title : "") : "整個項目", folded(body, "決定"));
       }), p.decisions.length !== live.length ? h("p", { class: "more" }, "被取代的 " + (p.decisions.length - live.length) + " 個決定已隱藏。") : null);
   }
   function docPage(htmlText, empty) { return h("article", { class: "detail" }, htmlText ? h("div", { class: "md", html: htmlText }) : h("p", { class: "missing" }, empty)); }
@@ -618,7 +648,7 @@
   function tabs(r) {
     var p = r.p, on = function (v) { return r.view === v || (v === "progress" && r.view === "ticket") || (v === "graph" && r.view === "commit") ? "page" : null; };
     var tab = function (view, label) { return h("a", { href: "#/p/" + p.key + (view === "progress" ? "" : "/" + view), "aria-current": on(view) }, label); };
-    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), p.product ? tab("product", "產品") : null, tab("architecture", "架構"), tab("workflow", "流程"),
+    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), p.tickets.some(function (t) { return t.feature; }) ? tab("features", "功能") : null, p.product ? tab("product", "產品") : null, tab("architecture", "架構"), tab("workflow", "流程"),
       tab("decisions", "決定" + (pendingDecisions(p).length ? "（" + pendingDecisions(p).length + "）" : "")), tab("changelog", "變更紀錄"), tab("retros", "回顧"), tab("graph", "commit 圖")));
   }
   function page(r) {
@@ -636,6 +666,7 @@
     else if (r.view === "graph") body = graphView(r.p);
     else if (r.view === "decisions") body = decisionsPage(r.p);
     else if (r.view === "changelog") body = docPage(r.p.changelog, "還沒有變更紀錄。");
+    else if (r.view === "features") body = featuresPage(r.p);
     else if (r.view === "product") body = docPage(r.p.product, "這個項目沒有產品說明（PRODUCT.md）。");
     else if (r.view === "workflow") body = workflowPage(r.p);
     else if (r.view === "retros") body = retrosPage(r.p);

@@ -328,3 +328,9 @@ caption .hint { margin: 2px 0 2px; } .next-box > .hint { margin-top: 6px; }
 .chain-item { display: inline-flex; gap: .45em; align-items: baseline; text-decoration: none; color: var(--ink); } .chain-item:hover { text-decoration: underline; }
 .chain-item .mark { align-self: center; flex: none; } .chain-item .num { color: var(--soft); font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) { .chain { grid-template-columns: minmax(0, 1fr); } }
+/* features page: what the product can do, and the tickets and decisions behind each part */
+.feature + .feature { margin-top: 30px; }
+.feature > h2 { display: flex; gap: .5em; align-items: center; font-size: 16px; font-weight: 800; padding: 10px 0 8px; border-top: 2px solid var(--ink); }
+.feature > h2 .f-state { font-size: var(--small); font-weight: 400; color: var(--soft); }
+.f-ticket + .f-ticket { margin-top: 10px; }
+.f-lead { color: var(--soft); margin: 2px 0 0 calc(12px + .45em); max-width: 76ch; }

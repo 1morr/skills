@@ -189,6 +189,23 @@ class StateTests(unittest.TestCase):
         self.assertIn("old ones must survive", second["risk"])
         self.assertIn("small tool", second["request"], "the lead is not part of the request")
 
+    def test_a_ticket_in_progress_is_read_from_its_branch_not_the_main_line(self):
+        self.repo.write("docs/tickets/003-share.md", TICKET.format(status="todo", extra="feature: Sharing\n", title="Share", evidence=""))
+        self.repo.commit("docs: add ticket 003")
+        ticket = lambda: [t for t in dashboard.project_state("pick-a-time", self.repo.root)["tickets"] if t["number"] == "003"][0]
+        self.assertEqual((ticket()["status"], ticket()["feature"]), ("todo", "Sharing"))
+        self.repo.git("checkout", "-q", "-b", "1morr/t003-share")
+        self.repo.write("share.py", "1\n")
+        self.repo.commit("feat: share")
+        self.repo.git("checkout", "-q", "main")
+        self.assertEqual(ticket()["status"], "doing", "a branch for the ticket means someone is on it")
+        self.repo.git("checkout", "-q", "1morr/t003-share")
+        self.repo.write("docs/tickets/003-share.md", TICKET.format(status="review", extra="feature: Sharing\n", title="Share", evidence=""))
+        self.repo.commit("docs: mark ticket 003 as review")
+        self.repo.git("checkout", "-q", "main")
+        self.assertEqual(ticket()["status"], "review")
+        self.assertIn("status: todo", open(os.path.join(self.repo.root, "docs/tickets/003-share.md")).read(), "the main line was never touched")
+
     def test_lists_the_other_checkouts_where_work_is_going_on(self):
         self.assertEqual(self.state["worktrees"], [], "the main checkout is not listed")
         side = os.path.join(self.repo.base, "side-002")
