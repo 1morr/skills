@@ -618,7 +618,7 @@
   function tabs(r) {
     var p = r.p, on = function (v) { return r.view === v || (v === "progress" && r.view === "ticket") || (v === "graph" && r.view === "commit") ? "page" : null; };
     var tab = function (view, label) { return h("a", { href: "#/p/" + p.key + (view === "progress" ? "" : "/" + view), "aria-current": on(view) }, label); };
-    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), tab("architecture", "架構"), tab("workflow", "流程"),
+    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), p.product ? tab("product", "產品") : null, tab("architecture", "架構"), tab("workflow", "流程"),
       tab("decisions", "決定" + (pendingDecisions(p).length ? "（" + pendingDecisions(p).length + "）" : "")), tab("changelog", "變更紀錄"), tab("retros", "回顧"), tab("graph", "commit 圖")));
   }
   function page(r) {
@@ -636,6 +636,7 @@
     else if (r.view === "graph") body = graphView(r.p);
     else if (r.view === "decisions") body = decisionsPage(r.p);
     else if (r.view === "changelog") body = docPage(r.p.changelog, "還沒有變更紀錄。");
+    else if (r.view === "product") body = docPage(r.p.product, "這個項目沒有產品說明（PRODUCT.md）。");
     else if (r.view === "workflow") body = workflowPage(r.p);
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);

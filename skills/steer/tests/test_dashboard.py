@@ -157,6 +157,11 @@ class StateTests(unittest.TestCase):
         self.assertIn("Play every change.", flow["html"])
         self.assertNotIn("flowchart", flow["html"])
         self.assertEqual(state["phases"][0]["name"], "Two friends")
+        self.assertIsNone(state["product"], "no product file yet")
+        self.repo.write("PRODUCT.md", "# Product\n\n<!-- tool:schema 1 -->\n\n## Users\n\nFriends in one chat group.\n")
+        product = dashboard.project_state("pick-a-time", self.repo.root)["product"]
+        self.assertIn("Friends in one chat group.", product)
+        self.assertNotIn("schema", product)
         self.assertEqual(state["architecture"]["diagrams"], ["flowchart LR\n  a[Page] --> b[(Store)]\n"])
         self.assertEqual(state["decisions"][0]["by"], "agent")
         self.assertFalse(state["decisions"][0]["ratified"])

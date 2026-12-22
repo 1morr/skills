@@ -359,6 +359,7 @@ def project_state(key, root):
     arch = read(root, "docs/ARCHITECTURE.md")
     diagrams = re.findall(r"```mermaid\n(.*?)```", arch or "", re.S)
     flow = read(root, "docs/WORKFLOW.md")
+    product = read(root, "PRODUCT.md")
     trying = docs_check.waiting_items(status, "Try") if status else []
     nxt = status.section("Next") if status else None
     plain = "\n".join(l for l in (nxt or "").splitlines() if not l.strip().startswith(">"))
@@ -373,6 +374,8 @@ def project_state(key, root):
         "phases": project.phases, "tickets": tickets, "decisions": decisions, "retros": retros,
         "changelog": render(body_of(docs_check.Doc("", read(root, "CHANGELOG.md") or "")), linker(key, root, "")),
         "try": [{"ref": t["ref"], "html": inline(t["text"].replace("\n", " "), doc_link)} for t in trying],
+        "product": None if product is None else render(
+            re.sub(r"<!--.*?-->", "", body_of(docs_check.Doc("", product)), flags=re.S), linker(key, root, "")),
         "workflow": None if flow is None else {
             "diagrams": re.findall(r"```mermaid\n(.*?)```", flow, re.S),
             "html": render(re.sub(r"```mermaid\n.*?```", "", body_of(docs_check.Doc("", flow)), flags=re.S), doc_link)},
@@ -474,7 +477,7 @@ def fingerprint(root):
                 digest.update(("%s %d %d" % (name, info.st_mtime_ns, info.st_size)).encode("utf-8"))
             except OSError:
                 pass
-    for name in ("README.md", "CHANGELOG.md"):
+    for name in ("README.md", "CHANGELOG.md", "PRODUCT.md"):
         try:
             digest.update(str(os.stat(os.path.join(root, name)).st_mtime_ns).encode("utf-8"))
         except OSError:
