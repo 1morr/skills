@@ -167,66 +167,99 @@
   // ---------- the board
   function needRows(list) {
     var rows = [];
-    list.forEach(function (p) { p.waiting.forEach(function (w) { rows.push(h("tr", { class: "need" }, h("th", { scope: "row" }, mark("need", 12), link("/p/" + p.key, null, pname(p))),
+    list.forEach(function (p) { p.waiting.forEach(function (w) { rows.push(h("tr", { class: "need" }, h("td", { class: "c-mark" }, mark("need", 12)),
       h("td", { class: "c-no" }, w.ref && ticket(p, w.ref) ? link("/p/" + p.key + "/t/" + w.ref, "ref", w.ref) : (w.ref || "")), h("td", { class: "c-text", html: w.html }))); }); });
     var pending = [];
-    list.forEach(function (p) { var n = pendingDecisions(p).length; if (n) pending.push(link("/p/" + p.key + "/decisions", null, p.name + (p.folder ? "（" + p.folder + "）" : "") + "：" + n + " 個決定等你追認")); });
+    list.forEach(function (p) { var n = pendingDecisions(p).length; if (n) pending.push(link("/p/" + p.key + "/decisions", null, n + " 個決定等你追認")); });
     return h("div", {}, rows.length ? h("table", { class: "board need-board" }, h("caption", {}, "等你決定 " + rows.length + " 件"), h("tbody", {}, rows))
       : h("p", { class: "calm" }, "沒有事在等你決定。"), pending.length ? h("p", { class: "ratify" }, mark("need", 12), pending) : null);
   }
-  function sayRows(list) {
-    return h("table", { class: "board say-board" }, h("caption", {}, "下一句可以說"), h("tbody", {}, list.map(function (p) {
-      var s = sayOf(p);
-      return h("tr", {}, h("th", { scope: "row" }, pname(p)), h("td", { class: "c-say" }, h("q", {}, s.text), s.guessed ? h("span", { class: "guess" }, mark("warn", 12), "項目沒有寫，這句是從現況推算的") : null), h("td", { class: "c-copy" }, copyButton(s.text)));
-    })));
+  // What happens next, with the sentence to say on one line under it.
+  function nextBox(p) {
+    var s = sayOf(p);
+    return h("section", { class: "next-box" }, h("h2", {}, "下一步"),
+      p.next ? h("div", { class: "md", html: p.next }) : h("p", { class: "calm" }, "項目沒有寫下一步。"),
+      h("p", { class: "say" }, h("span", { class: "say-label" }, "可以直接說"), h("q", {}, s.text), copyButton(s.text)),
+      s.guessed ? h("p", { class: "guess" }, mark("warn", 12), "項目沒有寫這一句，是從現況推算的") : null);
   }
-  function ticketRow(p, t) {
-    var at = STAGES.indexOf(t.status), note = [];
+  function pictures(t) { var m = (t.evidence || "").match(/<img\b/g); return m ? m.length : 0; }
+  // One ticket's line across the four stops: walked stops are joined by a solid line, the ones ahead by a faint one.
+  function track(t) {
+    var at = Math.max(0, STAGES.indexOf(t.status));
+    return h("div", { class: "track", role: "img", "aria-label": stateWord(t) }, STAGES.map(function (s, i) {
+      return h("span", { class: "stop " + (i < at ? "past" : i === at ? "here" : "ahead") }, i === at ? h("span", { class: "at", title: stateWord(t) }, mark(ticketKind(t), 16)) : h("i", {}));
+    }));
+  }
+  function ticketRow(p, t, lead) {
+    var note = [], shots = pictures(t);
     if (t.waiting) note.push(h("span", { class: "tag need" }, "等你決定"));
-    else if (t.blocked) note.push("卡住：" + t.blocked);
+    else if (t.blocked) note.push(h("span", {}, "卡住：" + t.blocked));
     if ((t.status === "doing" || t.status === "review") && t.last) note.push(h("span", {}, "最後動靜 " + ago(t.last)));
+    if (t.commits.length) note.push(h("span", {}, t.commits.length + " commit" + (shots ? " · 圖 " + shots : "")));
     if (t.afterFact) note.push(h("span", {}, "事後補記"));
-    return h("tr", { class: "t-row s-" + t.status + (t.waiting ? " need" : "") + (S.fresh[p.key + ":" + t.number] ? " fresh-row" : "") },
-      h("td", { class: "c-no" }, t.number), h("th", { scope: "row", class: "c-title" }, link("/p/" + p.key + "/t/" + t.number, null, titled(t.title))),
-      STAGES.map(function (s, i) { return h("td", { class: "c-stage" + (at > -1 && i < at ? " past" : "") }, i === at || (at === -1 && i === 0) ? h("span", { title: stateWord(t) }, mark(ticketKind(t), 14)) : null); }),
+    return h("tr", { class: "t-row s-" + t.status + (t.waiting ? " need" : "") + (S.fresh[p.key + ":" + t.number] ? " fresh-row" : "") }, lead,
+      h("th", { scope: "row", class: "c-title" }, link("/p/" + p.key + "/t/" + t.number, null, h("span", { class: "num" }, t.number), " ", titled(t.title))),
+      h("td", { class: "c-track" }, track(t)),
       h("td", { class: "c-note" }, note, freshTag(p, t.number), findings(t.findings)));
   }
-  function foldable(id, label, rows) {
-    if (!rows.length) return [];
-    var open = !!S.open[id];
-    var toggle = h("tr", { class: "fold" }, h("td", { colspan: 7 }, h("button", { type: "button", "aria-expanded": String(open), on: { click: function () { S.open[id] = !open; draw(true); } } }, mark("chev", 12), (open ? "收起" : "展開") + label)));
-    return [toggle, open ? rows : null];
-  }
-  function board(list, byPhase) {
-    return h("table", { class: "board ticket-board" }, h("caption", {}, byPhase ? "每張票做到哪" : "所有項目的票"),
-      h("thead", {}, h("tr", {}, h("th", { class: "c-no" }, "票"), h("th", {}, "名稱"), STAGES.map(function (s) { return h("th", { class: "c-stage" }, STAGE_NAME[s]); }), h("th", { class: "c-note" }, "備註"))),
-      list.map(function (p) {
-        if (p.broken) return h("tbody", {}, h("tr", { class: "group" }, h("th", { colspan: 7 }, p.name)), h("tr", {}, h("td", { colspan: 7, class: "bad" }, mark("bad", 12), "這個項目讀不出來：" + p.broken)));
-        var live = p.tickets.filter(function (t) { return t.status !== "dropped"; }), done = live.filter(function (t) { return t.status === "done"; }).length, body;
-        if (byPhase) {
-          var groups = p.phases.map(function (ph) { return { id: ph.number, name: "第 " + ph.number + " 階段　" + ph.name, list: live.filter(function (t) { return String(t.phase) === String(ph.number); }) }; });
-          var loose = live.filter(function (t) { return !p.phases.some(function (ph) { return String(ph.number) === String(t.phase); }); });
-          if (loose.length) groups.push({ id: "x", name: "沒有對到階段的票", list: loose });
-          body = groups.map(function (g) {
-            var finished = g.list.length > 0 && g.list.every(function (t) { return t.status === "done" && !t.findings.length; }), rows = g.list.map(function (t) { return ticketRow(p, t); });
-            var count = g.list.filter(function (t) { return t.status === "done"; }).length + " / " + g.list.length;
-            return [h("tr", { class: "phase-row" }, h("th", { colspan: 7, scope: "rowgroup" }, g.name, h("span", { class: "g-count" }, g.list.length ? "完成 " + count : "還沒切票"))),
-              finished && groups.length > 1 ? foldable(p.key + ":ph" + g.id, "這個階段的 " + g.list.length + " 張票", rows) : rows];
-          });
-        } else {
-          var rank = { doing: 0, review: 1, todo: 2 };
-          var quiet = function (t) { return t.status === "done" && !t.findings.length && !S.fresh[p.key + ":" + t.number]; };
-          var active = live.filter(function (t) { return !quiet(t); }).sort(function (a, b) { return (b.waiting - a.waiting) || ((rank[a.status] === undefined ? 3 : rank[a.status]) - (rank[b.status] === undefined ? 3 : rank[b.status])); });
-          var finishedRows = live.filter(quiet).map(function (t) { return ticketRow(p, t); });
-          body = [active.map(function (t) { return ticketRow(p, t); }), finishedRows.length > 3 ? foldable(p.key + ":done", "已完成的 " + finishedRows.length + " 張票", finishedRows) : finishedRows];
-        }
-        var dropped = p.tickets.filter(function (t) { return t.status === "dropped"; }).map(function (t) { return ticketRow(p, t); });
-        var nPending = pendingDecisions(p).length, errors = p.findings.filter(function (f) { return f.level === "error"; }).length;
-        return h("tbody", {}, byPhase ? null : h("tr", { class: "group" }, h("th", { colspan: 7, scope: "rowgroup" }, link("/p/" + p.key, "g-name", p.name + (p.folder ? "（" + p.folder + "）" : "")), h("span", { class: "g-count" }, "完成 " + done + " / " + live.length),
-          errors ? h("span", { class: "g-bad" }, mark("bad", 12), errors + " 處格式讀不懂") : null,
-          h("span", { class: "g-links" }, link("/p/" + p.key + "/decisions", null, "決定" + (nPending ? "（" + nPending + " 個等你追認）" : "")), link("/p/" + p.key + "/changelog", null, "變更紀錄"), link("/p/" + p.key + "/graph", null, "commit 圖")))),
-          body, foldable(p.key + ":dropped", "不做了的 " + dropped.length + " 張票", dropped));
+  // The timetable: one phase per block, one ticket per line. Finished phases fold away once a project has many tickets.
+  function board(p) {
+    var live = p.tickets.filter(function (t) { return t.status !== "dropped"; }), many = live.length > 10;
+    var groups = p.phases.map(function (ph) { return { id: "ph" + ph.number, name: ph.number + ". " + ph.name, list: live.filter(function (t) { return String(t.phase) === String(ph.number); }) }; });
+    var loose = live.filter(function (t) { return !p.phases.some(function (ph) { return String(ph.number) === String(t.phase); }); });
+    if (loose.length) groups.push({ id: "phx", name: "沒有對到階段", list: loose });
+    var dropped = p.tickets.filter(function (t) { return t.status === "dropped"; });
+    if (dropped.length) groups.push({ id: "dropped", name: "不做了", list: dropped, quiet: true });
+    var toggle = function (id, open, label) {
+      return h("td", { colspan: 3, class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), on: { click: function () { S.open[id] = !open; draw(true); } } }, mark("chev", 12), label));
+    };
+    return h("table", { class: "board timetable" }, h("caption", {}, "每張票做到哪"),
+      h("thead", {}, h("tr", {}, h("th", { class: "c-phase" }, "階段"), h("th", {}, "票"),
+        h("th", { class: "c-track" }, h("div", { class: "track-head" }, STAGES.map(function (s) { return h("span", {}, STAGE_NAME[s]); }))), h("th", { class: "c-note" }, "狀況"))),
+      groups.map(function (g) {
+        var n = g.list.length, done = g.list.filter(function (t) { return t.status === "done"; }).length, id = p.key + ":" + g.id, open = !!S.open[id];
+        var quiet = g.quiet ? g.list : many ? g.list.filter(function (t) { return t.status === "done" && !t.findings.length && !S.fresh[p.key + ":" + t.number]; }) : [];
+        if (!g.quiet && quiet.length < 4) quiet = [];
+        var shown = open ? g.list : g.list.filter(function (t) { return quiet.indexOf(t) < 0; });
+        var cell = h("th", { class: "c-phase", scope: "rowgroup", rowspan: Math.max(1, shown.length + (quiet.length ? 1 : 0)) }, h("span", { class: "ph-name" }, g.name), n && !g.quiet ? h("span", { class: "ph-count" }, done + "/" + n + " 張") : null);
+        if (!n) return h("tbody", {}, h("tr", {}, cell, h("td", { colspan: 3, class: "uncut" }, "還沒切票")));
+        var rows = shown.map(function (t, i) { return ticketRow(p, t, i ? null : cell); });
+        if (quiet.length) rows.push(h("tr", {}, shown.length ? null : cell, toggle(id, open, (open ? "收起" : "展開") + (g.quiet ? "這 " : "已完成的 ") + quiet.length + " 張票")));
+        return h("tbody", {}, rows);
       }));
+  }
+  // Other checkouts of the repo: where a worker is busy right now.
+  function workRows(p) {
+    var list = p.worktrees || [], heads = ["分支", "票", "最後 commit", "還沒提交", "位置"];
+    if (!list.length) return null;
+    return h("table", { class: "board plain work" }, h("caption", {}, "正在進行的工作"),
+      h("thead", {}, h("tr", {}, heads.map(function (x) { return h("th", {}, x); }))),
+      h("tbody", {}, list.map(function (w) {
+        var cells = [h("code", {}, w.branch || "沒有分支"), w.ticket && ticket(p, w.ticket) ? link("/p/" + p.key + "/t/" + w.ticket, "ref", w.ticket) : "—",
+          w.time ? ago(w.time) : "—", w.dirty === null ? "—" : w.dirty ? w.dirty + " 個檔" : "沒有", h("span", { class: "path" }, w.path)];
+        return h("tr", {}, cells.map(function (c, i) { return h("td", { "data-label": heads[i] }, c); }));
+      })));
+  }
+  // ---------- home: pick one project; everything else is shown one project at a time
+  function lastOf(p) { return p.commits && p.commits[0] ? p.commits[0].time : 0; }
+  function homeList(list) {
+    var weight = function (p) { return p.broken ? 2 : p.waiting.length || pendingDecisions(p).length ? 0 : 1; };
+    var sorted = list.slice().sort(function (x, y) { return weight(x) - weight(y) || lastOf(y) - lastOf(x); });
+    return h("section", { class: "projects" }, h("h1", {}, "所有項目"), h("p", { class: "calm" }, "選一個項目，看它的現況。等你決定的排在前面。"),
+      h("ul", { class: "proj-list" }, sorted.map(function (p) {
+        if (p.broken) return h("li", {}, h("div", { class: "proj" }, h("span", { class: "proj-name" }, p.name), h("span", { class: "proj-state bad" }, mark("bad", 12), "讀不出來：" + p.broken)));
+        var n = p.waiting.length, r = pendingDecisions(p).length, live = p.tickets.filter(function (t) { return t.status !== "dropped"; });
+        var done = live.filter(function (t) { return t.status === "done"; }).length, changed = S.changes.filter(function (c) { return c.p === p.key; }).length;
+        return h("li", {}, h("a", { href: "#/p/" + p.key, class: "proj" + (n ? " need" : "") }, h("span", { class: "proj-name" }, pname(p)),
+          h("span", { class: "proj-state" }, n ? [mark("need", 12), "等你決定 " + n + " 件"] : "沒有事在等你", r ? h("span", { class: "proj-ratify" }, r + " 個決定等你追認") : null),
+          h("span", { class: "proj-meta" }, "完成 " + done + " / " + live.length + " 張票" + (lastOf(p) ? " · 最後變動 " + ago(lastOf(p)) : ""), changed ? h("span", { class: "fresh" }, mark("new", 10), "變了 " + changed + " 處") : null)));
+      })));
+  }
+  function switcher(current) {
+    return h("details", { class: "switch" }, h("summary", {}, "換項目", mark("chev", 12)),
+      h("ul", {}, S.data.projects.map(function (p) {
+        return h("li", {}, h("a", { href: "#/p/" + p.key, "aria-current": p === current ? "page" : null }, p.waiting && p.waiting.length ? mark("need", 10) : h("span", { class: "no-mark" }), h("span", {}, pname(p))));
+      })));
   }
   function problems(p) {
     var general = p.findings.filter(function (f) { return !p.tickets.some(function (t) { return t.path === f.path; }) && !p.decisions.some(function (d) { return f.path.indexOf("/" + d.number + "-") !== -1; }) && !p.unread.some(function (u) { return u.path === f.path; }); });
@@ -512,10 +545,11 @@
   function page(r) {
     var D = S.data, body, latest = 0;
     D.projects.forEach(function (p) { if (p.commits && p.commits[0]) latest = Math.max(latest, p.commits[0].time); });
-    var top = h("header", { class: "board-top" }, link("/", "brand", "項目現況"), h("span", { class: "top-meta" }, D.projects.length + " 個項目" + (latest ? " · 最後變動 " + ago(latest) : "")),
-      h("nav", { class: "top-projects", "aria-label": "項目" }, D.projects.map(function (p) { return h("a", { href: "#/p/" + p.key, "aria-current": r.p === p ? "page" : null }, p.waiting && p.waiting.length ? mark("need", 10) : null, h("span", {}, pname(p))); })), themeButton());
+    var top = h("header", { class: "board-top" }, link("/", "brand", "項目現況"),
+      r.p ? h("span", { class: "top-name" }, r.p.name) : h("span", { class: "top-meta" }, D.projects.length + " 個項目" + (latest ? " · 最後變動 " + ago(latest) : "")),
+      r.p && D.projects.length > 1 ? switcher(r.p) : null, themeButton());
     if (!D.projects.length) body = h("div", { class: "empty" }, h("h1", {}, "還沒有項目"), h("p", {}, "這裡會列出每一個有 docs/STATUS.md 的 repo。在一個項目裡叫大腦開工，它就會出現在這裡。"));
-    else if (r.view === "home") body = [h("div", { class: "now-grid" }, needRows(D.projects.filter(function (p) { return !p.broken; })), sayRows(D.projects.filter(function (p) { return !p.broken; }))), changesBlock(), board(D.projects, false)];
+    else if (r.view === "home") body = homeList(D.projects);
     else if (r.view === "missing") body = h("p", { class: "missing" }, mark("bad", 12), "找不到這個項目，它可能已經不在清單上。");
     else if (r.p.broken) body = h("p", { class: "missing bad" }, mark("bad", 12), "這個項目讀不出來：" + r.p.broken);
     else if (r.view === "ticket") body = ticketPage(r.p, ticket(r.p, r.arg));
@@ -526,10 +560,10 @@
     else if (r.view === "workflow") body = docPage(r.p.workflow, "這個項目沒有寫流程（docs/WORKFLOW.md）。");
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
-    else body = [h("div", { class: "now-grid" }, needRows([r.p]), sayRows([r.p])), r.p.next ? h("div", { class: "md next", html: r.p.next }) : null, changesBlock(r.p), board([r.p], true),
+    else body = [h("div", { class: "now-grid" }, needRows([r.p]), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
       r.p.unverified.length ? h("table", { class: "board plain" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
     return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
-      h("main", {}, r.p && !r.p.broken && r.view !== "missing" ? tabs(r) : null, h("div", { class: "content view-" + r.view }, body), legend())];
+      h("main", {}, r.p && !r.p.broken && r.view !== "missing" ? tabs(r) : null, h("div", { class: "content view-" + r.view }, body), r.p ? legend() : null)];
   }
   var lastRoute = null;
   function draw(keepScroll) {
@@ -541,9 +575,6 @@
     if (openDetails) Array.prototype.forEach.call(app.querySelectorAll("details"), function (d, i) { if (openDetails[i]) d.open = true; });
     if (openFiles && openFiles.some(Boolean)) setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll("button.file"), function (b, i) { if (openFiles[i]) b.click(); }); }, 60);
     window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
-    var bar = app.querySelector(".top-projects"), current = app.querySelector(".top-projects [aria-current]");
-    if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (bar) { var cue = function () { bar.classList.toggle("more-right", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 4); bar.classList.toggle("more-left", bar.scrollLeft > 4); }; bar.addEventListener("scroll", cue); cue(); }
   }
   var etag = null;
   function poll() {
@@ -559,6 +590,10 @@
   }
   try { var saved = localStorage.getItem(THEME_KEY); if (saved) document.documentElement.setAttribute("data-theme", saved); } catch (e) {}
   window.addEventListener("hashchange", function () { draw(false); });
+  document.addEventListener("click", function (e) {
+    var open = document.querySelector("details.switch[open]");
+    if (open && !open.contains(e.target)) open.removeAttribute("open");
+  });
   var resizing = null;
   window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture") draw(true); }, 200); });
   poll(); setInterval(poll, 4000);

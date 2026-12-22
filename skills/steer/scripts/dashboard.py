@@ -262,6 +262,32 @@ def branches(root):
     return rows
 
 
+def worktrees(root):
+    """Other checkouts of this repo, where work is going on: [{path, branch, sha, time, ticket, dirty}].
+
+    dirty is the number of files with uncommitted changes, or None when git could not say.
+    """
+    out = git(root, "worktree", "list", "--porcelain") or ""
+    here, rows = os.path.realpath(root), []
+    for block in out.strip().split("\n\n"):
+        fields = {}
+        for line in block.splitlines():
+            name, _, value = line.partition(" ")
+            fields[name] = value
+        path = fields.get("worktree")
+        if not path or "bare" in fields or "prunable" in fields or os.path.realpath(path) == here or not os.path.isdir(path):
+            continue
+        branch = fields.get("branch", "").replace("refs/heads/", "") or None
+        sha = fields.get("HEAD", "")
+        when = (git(root, "log", "-1", "--format=%ct", sha) or "").strip() if sha else ""
+        changed = git(path, "status", "--porcelain")
+        match = TICKET_BRANCH.search(branch or "")
+        rows.append({"path": path, "branch": branch, "sha": sha, "time": int(when) if when.isdigit() else 0,
+                     "ticket": match.group(1) if match else None,
+                     "dirty": None if changed is None else len(changed.splitlines())})
+    return rows
+
+
 def project_state(key, root):
     project = docs_check.Project(root)
     history = project.history
@@ -349,7 +375,7 @@ def project_state(key, root):
         "findings": [{"level": f.level, "path": f.path, "message": f.message, "code": f.code, "line": f.line}
                      for f in project.findings],
         "unread": [{"path": d.path, "text": d.text} for d in project.unread],
-        "commits": log, "direct": sorted(direct), "branches": open_branches,
+        "commits": log, "direct": sorted(direct), "branches": open_branches, "worktrees": worktrees(root),
     }
 
 
@@ -464,6 +490,8 @@ def all_state():
                 State.cache[root] = cached
         data = dict(cached[1])
         data["key"], data["mark"] = key, mark
+        if not data.get("broken"):  # read on every poll: uncommitted work moves no ref, so the cache would not notice
+            data["worktrees"] = worktrees(root)
         projects.append(data)
     return {"projects": projects, "now": int(time.time())}
 

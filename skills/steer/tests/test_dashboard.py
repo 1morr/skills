@@ -162,6 +162,22 @@ class StateTests(unittest.TestCase):
         self.assertEqual(waiting["commits"], [self.shas["branch"]])
         self.assertIsNotNone(waiting["last"])
 
+    def test_lists_the_other_checkouts_where_work_is_going_on(self):
+        self.assertEqual(self.state["worktrees"], [], "the main checkout is not listed")
+        side = os.path.join(self.repo.base, "side-002")
+        self.repo.git("worktree", "add", "-q", side, "1morr/ticket-002")
+        with open(os.path.join(side, "login.py"), "w") as handle:
+            handle.write("2\n")
+        index = os.path.join(self.repo.root, ".git", "worktrees", "side-002", "index")
+        before = os.stat(index).st_mtime_ns
+        rows = dashboard.project_state("pick-a-time", self.repo.root)["worktrees"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(os.path.realpath(rows[0]["path"]), os.path.realpath(side))
+        self.assertEqual((rows[0]["branch"], rows[0]["ticket"], rows[0]["dirty"]), ("1morr/ticket-002", "002", 1))
+        self.assertEqual(rows[0]["sha"], self.shas["branch"])
+        self.assertGreater(rows[0]["time"], 0)
+        self.assertEqual(os.stat(index).st_mtime_ns, before, "counting uncommitted files must not refresh that checkout's index")
+
     def test_graph_marks_ticket_and_direct_commits(self):
         by_sha = dict((c["sha"], c) for c in self.state["commits"])
         self.assertEqual(by_sha[self.shas["merge"]]["ticket"], "001")
@@ -286,6 +302,16 @@ class ServerTests(unittest.TestCase):
         data = json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]
         self.assertNotEqual(data["mark"], first)
         self.assertEqual(data["say"], "do ticket 003")
+
+    def test_uncommitted_work_in_another_checkout_shows_up_without_any_commit(self):
+        side = os.path.join(self.repo.base, "side-002")
+        self.repo.git("worktree", "add", "-q", side, "1morr/ticket-002")
+        first = json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]["worktrees"]
+        self.assertEqual([w["dirty"] for w in first], [0])
+        with open(os.path.join(side, "login.py"), "w") as handle:
+            handle.write("2\n")
+        again = json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]["worktrees"]
+        self.assertEqual([w["dirty"] for w in again], [1])
 
     def test_same_folder_name_gets_distinct_keys(self):
         twin = Repo()
