@@ -1,0 +1,300 @@
+"""Tests for scripts/dashboard.py. Run: python3 -m unittest discover -s skills/steer/tests"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+
+import dashboard  # noqa: E402
+
+PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+       b"\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xa7\x9a\x1d\x1b\x00\x00\x00\x00IEND\xaeB`\x82")
+
+STATUS = """# Status
+
+## Next
+Build the next ticket.
+> do ticket 002
+
+## Waiting on you
+- [002] Sign-in or not? Suggested: no sign-in.
+
+## Unverified
+- Dragging on a real phone.
+"""
+
+TICKET = """---
+status: {status}
+phase: 1
+{extra}---
+# {title}
+
+## Request
+> I want a small tool to pick a time with friends
+
+## Done when
+- Two people see the overlap
+
+## Evidence
+{evidence}
+"""
+
+
+class Repo(object):
+    def __init__(self, name="pick-a-time"):
+        self.base = tempfile.mkdtemp(prefix="dash-")
+        self.root = os.path.join(self.base, name)
+        os.makedirs(self.root)
+        self.clock = 1700000000
+        self.git("init", "-q", "-b", "main")
+        for key, value in (("user.email", "test@example.invalid"), ("user.name", "Test"), ("commit.gpgsign", "false")):
+            self.git("config", key, value)
+
+    def git(self, *args):
+        env = dict(os.environ)
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = "%d +0000" % self.clock
+        done = subprocess.run(["git", "-C", self.root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=True)
+        return done.stdout.decode("utf-8").strip()
+
+    def write(self, relative, text, mode="w"):
+        path = os.path.join(self.root, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, mode) as handle:
+            handle.write(text)
+
+    def commit(self, message, *extra):
+        self.clock += 60
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message, *extra)
+        return self.git("rev-parse", "HEAD")
+
+    def build(self):
+        """A project with one merged ticket, one waiting ticket, one direct commit and one open branch."""
+        self.write("README.md", "# Pick a time\n\nFor friends who can never agree on a time.\n\n## Run\n\nopen it\n")
+        self.write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- Pick a time (001)\n")
+        self.write("docs/STATUS.md", STATUS)
+        self.write("docs/ROADMAP.md", "# Roadmap\n\n## Phase 1: Two friends\n")
+        self.write("docs/ARCHITECTURE.md", "# Architecture\n\n```mermaid\nflowchart LR\n  a[Page] --> b[(Store)]\n```\n\nTwo parts.\n")
+        self.write("docs/decisions/0001-one-file.md", "---\nstatus: accepted\ndecided-by: agent\n---\n# One file\n\nSimple.\n")
+        self.write("docs/tickets/001-pick.md", TICKET.format(status="doing", extra="", title="Pick", evidence=""))
+        self.write("docs/tickets/002-sign-in.md", TICKET.format(status="todo", extra="", title="Sign in", evidence=""))
+        first = self.commit("docs: plan", "-m", "Reconciled: start")
+        self.git("checkout", "-q", "-b", "ticket-001")
+        self.write("app.py", "print('hi')\n")
+        self.write("docs/evidence/001/after.png", PNG, "wb")
+        work = self.commit("feat: pick a time")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "--no-commit", "ticket-001")
+        self.write("docs/tickets/001-pick.md", TICKET.format(
+            status="done", extra="reviewed: %s\n" % work[:10], title="Pick",
+            evidence="- ran at %s\n  - [after](docs/evidence/001/after.png)\n" % work[:8]))
+        merge = self.commit("merge: ticket 001 pick", "-m", "Ticket: 001")
+        self.write("extra.py", "1\n")
+        direct = self.commit("add something on my own")
+        self.git("checkout", "-q", "-b", "1morr/ticket-002")
+        self.write("login.py", "1\n")
+        branch = self.commit("feat: sign in, half done")
+        self.git("checkout", "-q", "main")
+        return {"first": first, "work": work, "merge": merge, "direct": direct, "branch": branch}
+
+    def close(self):
+        shutil.rmtree(self.base, ignore_errors=True)
+
+
+class RenderTests(unittest.TestCase):
+    def test_nested_lists_tables_code_and_escaping(self):
+        out = dashboard.render("- one\n  - inner `x<y`\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\n<script>\n```\n\n<b>raw</b>")
+        self.assertIn("<ul><li>one<ul><li>inner <code>x&lt;y</code></li></ul></li><li>two</li></ul>", out)
+        self.assertIn("<th>a</th>", out)
+        self.assertIn("&lt;script&gt;", out)
+        self.assertIn("&lt;b&gt;raw&lt;/b&gt;", out)
+        self.assertNotIn("<script>", out)
+
+    def test_links_only_where_they_lead_somewhere_safe(self):
+        link = lambda target: "/blob/k/" + target if target.startswith("docs/") else None
+        out = dashboard.render("[shot](docs/evidence/001/a.png) [site](https://example.org/x) [bad](javascript:alert(1)) [gone](../x.md)", link)
+        self.assertIn('<figure><img alt="shot" src="/blob/k/docs/evidence/001/a.png"', out)
+        self.assertIn('href="https://example.org/x" rel="noopener noreferrer"', out)
+        self.assertNotIn("javascript:", out.split("</a>")[-1].split("gone")[0].replace('class="path">javascript:alert(1', ""))
+        self.assertNotIn('href="javascript', out)
+        self.assertNotIn('href="../x.md"', out)
+
+
+class StateTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+        self.shas = self.repo.build()
+        self.state = dashboard.project_state("pick-a-time", self.repo.root)
+
+    def ticket(self, number):
+        return [t for t in self.state["tickets"] if t["number"] == number][0]
+
+    def test_reads_what_the_page_needs(self):
+        state = self.state
+        self.assertEqual(state["name"], "Pick a time")
+        self.assertIn("never agree", state["intro"])
+        self.assertEqual(state["say"], "do ticket 002")
+        self.assertEqual([w["ref"] for w in state["waiting"]], ["002"])
+        self.assertEqual(len(state["unverified"]), 1)
+        self.assertEqual(state["phases"][0]["name"], "Two friends")
+        self.assertEqual(state["architecture"]["diagrams"], ["flowchart LR\n  a[Page] --> b[(Store)]\n"])
+        self.assertEqual(state["decisions"][0]["by"], "agent")
+        self.assertFalse(state["decisions"][0]["ratified"])
+        self.assertEqual(state["findings"], [])
+
+    def test_ticket_knows_its_commits_evidence_and_branch(self):
+        done, waiting = self.ticket("001"), self.ticket("002")
+        self.assertEqual(done["commits"], [self.shas["merge"], self.shas["work"]])
+        self.assertIn('src="/blob/pick-a-time/docs/evidence/001/after.png"', done["evidence"])
+        self.assertEqual(done["reviewed"], self.shas["work"][:10])
+        self.assertTrue(waiting["waiting"])
+        self.assertEqual(waiting["branch"], "1morr/ticket-002")
+        self.assertEqual(waiting["commits"], [self.shas["branch"]])
+        self.assertIsNotNone(waiting["last"])
+
+    def test_graph_marks_ticket_and_direct_commits(self):
+        by_sha = dict((c["sha"], c) for c in self.state["commits"])
+        self.assertEqual(by_sha[self.shas["merge"]]["ticket"], "001")
+        self.assertEqual(len(by_sha[self.shas["merge"]]["parents"]), 2)
+        self.assertTrue(by_sha[self.shas["direct"]]["direct"])
+        self.assertFalse(by_sha[self.shas["work"]]["direct"])
+        self.assertEqual(self.state["direct"], [self.shas["direct"]])
+        self.assertIn(self.shas["branch"], by_sha, "commits on unmerged branches are drawn too")
+
+    def test_unreadable_files_are_kept_verbatim(self):
+        self.repo.write("docs/tickets/Notes on login.md", "- [ ] not a ticket\n")
+        self.repo.write("docs/tickets/002-sign-in.md", "---\nstatus: nearly\n---\n# Sign in\n")
+        state = dashboard.project_state("pick-a-time", self.repo.root)
+        self.assertEqual([u["path"] for u in state["unread"]], ["docs/tickets/Notes on login.md"])
+        self.assertIn("not a ticket", state["unread"][0]["text"])
+        broken = [t for t in state["tickets"] if t["number"] == "002"][0]
+        self.assertIn("status: nearly", broken["raw"])
+        self.assertIn("ticket-status", [f["code"] for f in broken["findings"]])
+        self.assertEqual(len(state["tickets"]), 2, "a checklist in a stray file is not a ticket")
+
+    def test_commit_detail_compares_a_merge_with_the_main_line(self):
+        detail = dashboard.commit_detail(self.repo.root, self.shas["merge"][:10])
+        paths = [f["path"] for f in detail["files"]]
+        self.assertIn("app.py", paths)
+        self.assertIn("docs/tickets/001-pick.md", paths)
+        app = [f for f in detail["files"] if f["path"] == "app.py"][0]
+        self.assertEqual((app["add"], app["del"]), (1, 0))
+        self.assertIn("+print('hi')", app["patch"])
+        image = [f for f in detail["files"] if f["path"].endswith(".png")][0]
+        self.assertTrue(image["binary"])
+        self.assertIsNone(dashboard.commit_detail(self.repo.root, "not-a-sha; rm -rf"))
+        self.assertIsNone(dashboard.commit_detail(self.repo.root, "0000000"))
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+        self.repo.build()
+        self.other = Repo()
+        self.addCleanup(self.other.close)
+        self.other.write("README.md", "# No docs here\n")
+        self.other.commit("init")
+        os.environ["STEER_DASHBOARD_ORCA"] = "off"
+        dashboard.State.extra = [self.repo.root, self.other.root]
+        dashboard.State.start_repo = None
+        dashboard.State.cache = {}
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), dashboard.Handler)
+        self.port = self.server.server_address[1]
+        thread = threading.Thread(target=self.server.serve_forever)
+        thread.daemon = True
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def get(self, path, headers=None):
+        request = urllib.request.Request("http://127.0.0.1:%d%s" % (self.port, path), headers=headers or {})
+        try:
+            with urllib.request.urlopen(request, timeout=10) as reply:
+                return reply.status, reply.read(), reply.headers
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(), error.headers
+
+    def test_serves_the_page_and_the_data(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        status, body, _ = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"/assets/dashboard.js", body)
+        for name in ("dashboard.css", "dashboard.js"):
+            self.assertEqual(self.get("/assets/" + name)[0], 200)
+        self.assertEqual(self.get("/assets/../scripts/dashboard.py")[0], 404)
+        status, body, headers = self.get("/api/state")
+        data = json.loads(body.decode("utf-8"))
+        self.assertEqual([p["key"] for p in data["projects"]], ["pick-a-time"], "only repos with docs/STATUS.md are listed")
+        self.assertEqual(self.get("/api/state", {"If-None-Match": headers["ETag"]})[0], 304)
+        self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+
+    def test_refuses_requests_that_are_not_local(self):
+        self.assertEqual(self.get("/api/state", {"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.get("/api/state", {"Host": "evil.example:%d" % self.port})[0], 403)
+        self.assertEqual(self.get("/api/state", {"Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.get("/api/state", {"Host": "localhost:%d" % self.port})[0], 200)
+
+    def test_blob_serves_evidence_and_nothing_else(self):
+        status, body, headers = self.get("/blob/pick-a-time/docs/evidence/001/after.png")
+        self.assertEqual((status, headers["Content-Type"], body), (200, "image/png", dashboard_png()))
+        for path in ("/blob/pick-a-time/docs/STATUS.md", "/blob/pick-a-time/app.py", "/blob/pick-a-time/docs/evidence/../../app.py",
+                     "/blob/pick-a-time/docs/%2e%2e/app.py", "/blob/unknown/docs/evidence/001/after.png"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
+    def test_evidence_on_an_unmerged_branch_is_found(self):
+        repo = self.repo
+        repo.git("checkout", "-q", "1morr/ticket-002")
+        repo.write("docs/evidence/002/login.png", PNG, "wb")
+        repo.commit("test: evidence for sign in")
+        repo.git("checkout", "-q", "main")
+        self.assertFalse(os.path.exists(os.path.join(repo.root, "docs/evidence/002/login.png")))
+        self.assertEqual(self.get("/blob/pick-a-time/docs/evidence/002/login.png")[0], 200)
+
+    def test_reading_leaves_the_worktree_untouched(self):
+        index = os.path.join(self.repo.root, ".git", "index")
+        self.repo.write("app.py", "print('edited, not committed')\n")
+        status = self.repo.git("status", "--porcelain")  # git's own status may rewrite the index, so take it first
+        before = (os.stat(index).st_mtime_ns, sorted(os.listdir(os.path.join(self.repo.root, ".git"))))
+        self.get("/api/state")
+        self.get("/api/commit/pick-a-time/" + self.repo.git("rev-parse", "HEAD"))
+        self.get("/blob/pick-a-time/docs/evidence/001/after.png")
+        after = (os.stat(index).st_mtime_ns, sorted(os.listdir(os.path.join(self.repo.root, ".git"))))
+        self.assertEqual(after, before)
+        self.assertEqual(self.repo.git("status", "--porcelain"), status)
+
+    def test_state_is_cached_until_something_changes(self):
+        first = json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]["mark"]
+        self.assertEqual(json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]["mark"], first)
+        self.repo.write("docs/STATUS.md", STATUS.replace("do ticket 002", "do ticket 003"))
+        data = json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]
+        self.assertNotEqual(data["mark"], first)
+        self.assertEqual(data["say"], "do ticket 003")
+
+    def test_same_folder_name_gets_distinct_keys(self):
+        twin = Repo()
+        self.addCleanup(twin.close)
+        twin.build()
+        dashboard.State.extra.append(twin.root)
+        keys = [key for key, _root in dashboard.discover()]
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(len(set(keys)), 2)
+        self.assertEqual(keys[0], "pick-a-time")
+
+
+def dashboard_png():
+    return PNG
+
+
+if __name__ == "__main__":
+    unittest.main()

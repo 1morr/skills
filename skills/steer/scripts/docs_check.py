@@ -49,6 +49,7 @@ PHASE_HEADING = re.compile(r"^Phase\s+(\d+)\s*[:：]\s*(.+)$")
 SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])")
 REF = re.compile(r"^\[(\d{3,4})\]")
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$")
+GIT_TIMEOUT = 20
 
 
 class Finding(object):
@@ -170,17 +171,18 @@ def section_of(text, name):
 def git(root, *args):
     """Run a read-only git command; returns stdout, or None when it fails.
 
-    GIT_OPTIONAL_LOCKS=0 keeps git from refreshing the index, so reading
-    never changes the state of a worktree someone is working in.
+    --no-optional-locks keeps git from refreshing the index, so reading never
+    changes the state of a worktree someone is working in. A stuck git gives
+    up after GIT_TIMEOUT seconds.
     """
     env = dict(os.environ)
     env["GIT_OPTIONAL_LOCKS"] = "0"
     env["LC_ALL"] = "C"
     try:
         done = subprocess.run(
-            ["git", "-C", root] + list(args),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=False)
-    except OSError:
+            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", root] + list(args),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=False, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
         return None
     if done.returncode != 0:
         return None

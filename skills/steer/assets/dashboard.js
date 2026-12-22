@@ -1,0 +1,540 @@
+// The dashboard page. Reads /api/state every few seconds and redraws; never writes anything.
+(function () {
+  "use strict";
+  var S = { data: null, seen: null, changes: [], fresh: {}, open: {}, error: null, commits: {} };
+  var STAGES = ["todo", "doing", "review", "done"];
+  var STAGE_NAME = { todo: "待辦", doing: "實作中", review: "審查中", done: "完成", dropped: "不做了" };
+  var WHO = { you: "你定的", together: "一起定的", agent: "agent 定的" };
+  var FLAG = { "evidence-stale": "驗收改了，證據還沒重做", "evidence-missing": "完成了但沒有證據", "evidence-commit": "證據對不回 commit",
+    "review-missing": "沒有審查紀錄", "review-none": "沒有經過獨立審查", "review-stale": "合併的不是審過的那一版", "merge-missing": "找不到合併紀錄",
+    "ticket-phase": "沒有對到階段", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂" };
+  var SEEN_KEY = "steer-dashboard-seen", THEME_KEY = "steer-dashboard-theme";
+
+  // ---------- small helpers
+  function h(tag, attrs) {
+    var el = document.createElement(tag), i, k;
+    for (k in (attrs || {})) {
+      if (k === "html") el.innerHTML = attrs[k];
+      else if (k === "on") for (i in attrs.on) el.addEventListener(i, attrs.on[i]);
+      else if (attrs[k] !== null && attrs[k] !== undefined && attrs[k] !== false) el.setAttribute(k, attrs[k]);
+    }
+    for (i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, child) {
+    if (child === null || child === undefined || child === false) return;
+    if (Array.isArray(child)) child.forEach(function (c) { add(el, c); });
+    else el.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(child) : child);
+  }
+  function svg(w, hh, inner, cls) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 " + w + " " + hh); s.setAttribute("width", w); s.setAttribute("height", hh);
+    s.setAttribute("aria-hidden", "true"); if (cls) s.setAttribute("class", cls);
+    s.innerHTML = inner; return s;
+  }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  // One mark per state. Colour comes only from the classes "need" and "bad".
+  function mark(kind, size) {
+    var s = size || 14, c = s / 2, r = s / 2 - 1.5, inner;
+    if (kind === "done") inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="fill"/>';
+    else if (kind === "doing") inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="line"/><path d="M' + c + ' ' + (c - r) + 'A' + r + ' ' + r + ' 0 0 0 ' + c + ' ' + (c + r) + 'Z" class="fill"/>';
+    else if (kind === "review") inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="line"/><circle cx="' + c + '" cy="' + c + '" r="' + (r - 2.6) + '" class="fill"/>';
+    else if (kind === "dropped") inner = '<path d="M2 ' + c + 'H' + (s - 2) + '" class="line"/>';
+    else if (kind === "blocked") inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="line"/><path d="M' + (c - r * 0.7) + ' ' + (c + r * 0.7) + 'L' + (c + r * 0.7) + ' ' + (c - r * 0.7) + '" class="line"/>';
+    else if (kind === "need") inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="fill"/><circle cx="' + c + '" cy="' + c + '" r="' + (r - 2.6) + '" class="hole"/>';
+    else if (kind === "warn") inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="line dash"/>';
+    else if (kind === "bad") inner = '<path d="M3 3L' + (s - 3) + ' ' + (s - 3) + 'M' + (s - 3) + ' 3L3 ' + (s - 3) + '" class="line"/>';
+    else if (kind === "copy") inner = '<rect x="4.5" y="4.5" width="7" height="8" class="line"/><path d="M2.5 9.5V1.5H9" class="line"/>';
+    else if (kind === "new") inner = '<rect x="3" y="3" width="' + (s - 6) + '" height="' + (s - 6) + '" class="fill"/>';
+    else inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="line"/>';
+    return svg(s, s, inner, "mark mark-" + kind);
+  }
+  function hasError(x) { return (x.findings || []).some(function (f) { return f.level === "error"; }); }
+  function ticketKind(t) { return hasError(t) ? "bad" : t.waiting ? "need" : t.blocked ? "blocked" : STAGE_NAME[t.status] ? t.status : "bad"; }
+  function stateWord(t) {
+    if (hasError(t)) return "格式讀不懂";
+    if (t.waiting) return "等你決定";
+    if (t.blocked) return "卡住：" + t.blocked;
+    return STAGE_NAME[t.status] || "格式讀不懂";
+  }
+  function project(key) { return S.data.projects.filter(function (p) { return p.key === key; })[0]; }
+  function ticket(p, n) { return p.tickets.filter(function (t) { return t.number === n; })[0]; }
+  function commitOf(p, sha) { return p.commits.filter(function (c) { return c.sha.indexOf(sha) === 0; })[0]; }
+  function pendingDecisions(p) { return p.decisions.filter(function (d) { return d.by === "agent" && !d.ratified && d.status === "accepted"; }); }
+  function ago(sec) {
+    var d = Math.max(0, S.data.now - sec);
+    if (d < 90) return "剛剛";
+    if (d < 3600) return Math.round(d / 60) + " 分鐘前";
+    if (d < 86400) return Math.round(d / 3600) + " 小時前";
+    return Math.round(d / 86400) + " 天前";
+  }
+  function day(sec) { var t = new Date(sec * 1000); return (t.getMonth() + 1) + "月" + t.getDate() + "日 " + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2); }
+  function link(href, cls) { var a = h("a", { href: "#" + href, class: cls || null }); add(a, Array.prototype.slice.call(arguments, 2)); return a; }
+  function freshTag(p, key) { return S.fresh[p.key + ":" + key] ? h("span", { class: "fresh" }, mark("new", 10), "剛更新") : null; }
+  function copyButton(text) {
+    var label = h("span", {}, "複製");
+    var b = h("button", { class: "copy", type: "button", "aria-label": "複製這一句：" + text, on: { click: function () {
+      var done = function () { b.classList.add("copied"); label.textContent = "已複製"; setTimeout(function () { b.classList.remove("copied"); label.textContent = "複製"; }, 1600); };
+      var fallback = function () { var ta = h("textarea", {}); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) {} ta.remove(); done(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+    } } }, mark("copy", 14), label);
+    return b;
+  }
+  // The sentence the owner can say next: what the project wrote, else a guess from where things stand.
+  function sayOf(p) {
+    if (p.say) return { text: p.say, guessed: false };
+    var todo = p.tickets.filter(function (t) { return t.status === "todo"; })[0];
+    if (p.waiting.length) return { text: "/steer", guessed: true };
+    if (p.tickets.some(function (t) { return t.status === "doing" || t.status === "review"; })) return { text: "/steer 繼續", guessed: true };
+    return { text: todo ? "/steer 做票 " + todo.number : "/steer", guessed: true };
+  }
+  function findings(list) {
+    if (!list || !list.length) return null;
+    return h("ul", { class: "flags" }, list.map(function (f) {
+      var bad = f.level === "error";
+      return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), bad ? "格式讀不懂：" + problem(f) : (FLAG[f.code] || f.message));
+    }));
+  }
+  function problem(f) {
+    var m = f.message, q = (/"([^"]*)"/.exec(m) || [])[1];
+    var said = { "front-matter": q ? "檔頭有一行讀不懂：" + q : "檔案開頭少了用 --- 包住的檔頭", "ticket-status": "狀態寫的是「" + (q || "") + "」，要是 todo、doing、review、done、dropped 其中一個",
+      "ticket-name": "檔名要是「三位數字-英文短名.md」", "decision-name": "檔名要是「四位數字-英文短名.md」", "ticket-section": "少了「" + (q || "").replace("## ", "") + "」這一段，或是空的",
+      "title": "沒有標題（# 開頭的那一行）", "ticket-duplicate": "票號和另一張票重複", "decision-duplicate": "決定的編號重複", "decision-status": "狀態要是 accepted 或 superseded",
+      "decision-who": "誰定的（decided-by）要是 you、together、agent 其中一個", "decision-ratified": "追認（ratified）要是 yes 或 no", "review-format": "reviewed 要是一個 commit 編號，或 no",
+      "status-missing": "找不到現況檔 docs/STATUS.md", "status-section": "現況檔少了固定的標題「" + (q || "").replace("## ", "") + "」" }[f.code];
+    return said || m;
+  }
+  function raw(text) { return h("pre", { class: "raw" }, text); }
+
+  // ---------- what changed since the owner last looked
+  function snapshot(data) {
+    var out = {};
+    data.projects.forEach(function (p) {
+      if (p.broken) return;
+      var t = {}; p.tickets.forEach(function (x) { t[x.number] = (x.waiting ? "need" : x.status) + "|" + x.title; });
+      out[p.key] = { tickets: t, waiting: p.waiting.map(function (w) { return (w.ref || "") + "|" + w.html.replace(/<[^>]+>/g, ""); }),
+        ratify: pendingDecisions(p).map(function (d) { return d.number; }), head: p.head, name: p.name, direct: p.direct.length };
+    });
+    return out;
+  }
+  function diff(before, after) {
+    var out = [], word = function (v) { var s = v.split("|")[0]; return s === "need" ? "等你決定" : STAGE_NAME[s] || s; };
+    Object.keys(after).forEach(function (key) {
+      var a = after[key], b = before[key];
+      if (!b) { out.push({ p: key, text: "新出現的項目" }); return; }
+      Object.keys(a.tickets).forEach(function (n) {
+        if (!(n in b.tickets)) out.push({ p: key, ref: n, text: "多了一張票 " + n + "：" + a.tickets[n].split("|")[1] });
+        else if (word(a.tickets[n]) !== word(b.tickets[n])) out.push({ p: key, ref: n, text: "票 " + n + " 從「" + word(b.tickets[n]) + "」變成「" + word(a.tickets[n]) + "」" });
+      });
+      a.waiting.forEach(function (w) { if (b.waiting.indexOf(w) === -1) out.push({ p: key, ref: w.split("|")[0] || null, need: true, text: "多了一件等你決定的事：" + w.split("|")[1].slice(0, 60) }); });
+      b.waiting.forEach(function (w) { if (a.waiting.indexOf(w) === -1) out.push({ p: key, text: "一件等你決定的事已經處理：" + w.split("|")[1].slice(0, 40) }); });
+      a.ratify.forEach(function (n) { if (b.ratify.indexOf(n) === -1) out.push({ p: key, decision: true, text: "agent 自己定了一件事，等你追認（決定 " + n + "）" }); });
+      if (a.direct > b.direct) out.push({ p: key, graph: true, text: "有 " + (a.direct - b.direct) + " 個新的 commit 沒有經過票" });
+    });
+    return out;
+  }
+  function loadSeen() { try { return JSON.parse(localStorage.getItem(SEEN_KEY)); } catch (e) { return null; } }
+  function saveSeen(v) { try { localStorage.setItem(SEEN_KEY, JSON.stringify(v)); } catch (e) {} }
+  function receive(data) {
+    var now = snapshot(data), previous = S.data ? snapshot(S.data) : null;
+    if (!S.seen) { S.seen = loadSeen() || now; if (!loadSeen()) saveSeen(now); }
+    if (previous) diff(previous, now).forEach(function (c) { if (c.ref) S.fresh[c.p + ":" + c.ref] = true; });
+    S.data = data;
+    S.changes = diff(S.seen, now);
+    S.changes.forEach(function (c) { if (c.ref) S.fresh[c.p + ":" + c.ref] = true; });
+  }
+  function acknowledge() { S.seen = snapshot(S.data); saveSeen(S.seen); S.changes = []; S.fresh = {}; draw(); }
+  function changesBlock(only) {
+    var list = S.changes.filter(function (c) { return !only || c.p === only.key; });
+    if (!list.length) return null;
+    return h("section", { class: "changes", "aria-live": "polite" }, h("h2", {}, mark("new", 10), "你上次看過之後變了什麼", h("button", { class: "ack", type: "button", on: { click: acknowledge } }, "知道了")),
+      h("ul", {}, list.map(function (c) {
+        var p = project(c.p), to = c.ref && ticket(p, c.ref) ? "/p/" + p.key + "/t/" + c.ref : c.decision ? "/p/" + p.key + "/decisions" : c.graph ? "/p/" + p.key + "/graph" : "/p/" + p.key;
+        return h("li", { class: c.need ? "need" : null }, h("span", { class: "ch-proj" }, p ? p.name : c.p), link(to, "ch-text", c.text));
+      })));
+  }
+
+  // ---------- the board
+  function needRows(list) {
+    var rows = [];
+    list.forEach(function (p) { p.waiting.forEach(function (w) { rows.push(h("tr", { class: "need" }, h("th", { scope: "row" }, mark("need", 12), link("/p/" + p.key, null, p.name)),
+      h("td", { class: "c-no" }, w.ref && ticket(p, w.ref) ? link("/p/" + p.key + "/t/" + w.ref, "ref", w.ref) : (w.ref || "")), h("td", { class: "c-text", html: w.html }))); }); });
+    var pending = [];
+    list.forEach(function (p) { var n = pendingDecisions(p).length; if (n) pending.push(link("/p/" + p.key + "/decisions", null, p.name + "：" + n + " 個決定等你追認")); });
+    return h("div", {}, rows.length ? h("table", { class: "board need-board" }, h("caption", {}, "等你決定 " + rows.length + " 件"), h("tbody", {}, rows))
+      : h("p", { class: "calm" }, "沒有事在等你決定。"), pending.length ? h("p", { class: "ratify" }, mark("need", 12), pending) : null);
+  }
+  function sayRows(list) {
+    return h("table", { class: "board say-board" }, h("caption", {}, "下一句可以說"), h("tbody", {}, list.map(function (p) {
+      var s = sayOf(p);
+      return h("tr", {}, h("th", { scope: "row" }, p.name), h("td", { class: "c-say" }, h("q", {}, s.text), s.guessed ? h("span", { class: "guess" }, mark("warn", 12), "項目沒有寫，這句是從現況推算的") : null), h("td", { class: "c-copy" }, copyButton(s.text)));
+    })));
+  }
+  function ticketRow(p, t) {
+    var at = STAGES.indexOf(t.status), note = [];
+    if (t.waiting) note.push(h("span", { class: "tag need" }, "等你決定"));
+    else if (t.blocked) note.push("卡住：" + t.blocked);
+    if ((t.status === "doing" || t.status === "review") && t.last) note.push(h("span", {}, "最後動靜 " + ago(t.last)));
+    if (t.afterFact) note.push(h("span", {}, "事後補記"));
+    return h("tr", { class: "t-row s-" + t.status + (t.waiting ? " need" : "") + (S.fresh[p.key + ":" + t.number] ? " fresh-row" : "") },
+      h("td", { class: "c-no" }, t.number), h("th", { scope: "row", class: "c-title" }, link("/p/" + p.key + "/t/" + t.number, null, t.title)),
+      STAGES.map(function (s, i) { return h("td", { class: "c-stage" + (at > -1 && i < at ? " past" : "") }, i === at || (at === -1 && i === 0) ? h("span", { title: stateWord(t) }, mark(ticketKind(t), 14)) : null); }),
+      h("td", { class: "c-note" }, note, freshTag(p, t.number), findings(t.findings)));
+  }
+  function foldable(id, label, rows) {
+    if (!rows.length) return [];
+    var open = !!S.open[id];
+    var toggle = h("tr", { class: "fold" }, h("td", { colspan: 7 }, h("button", { type: "button", "aria-expanded": String(open), on: { click: function () { S.open[id] = !open; draw(true); } } }, (open ? "收起" : "展開") + label)));
+    return [toggle, open ? rows : null];
+  }
+  function board(list, byPhase) {
+    return h("table", { class: "board ticket-board" }, h("caption", {}, byPhase ? "每張票做到哪" : "所有項目的票"),
+      h("thead", {}, h("tr", {}, h("th", { class: "c-no" }, "票"), h("th", {}, "名稱"), STAGES.map(function (s) { return h("th", { class: "c-stage" }, STAGE_NAME[s]); }), h("th", { class: "c-note" }, "備註"))),
+      list.map(function (p) {
+        if (p.broken) return h("tbody", {}, h("tr", { class: "group" }, h("th", { colspan: 7 }, p.name)), h("tr", {}, h("td", { colspan: 7, class: "bad" }, mark("bad", 12), "這個項目讀不出來：" + p.broken)));
+        var live = p.tickets.filter(function (t) { return t.status !== "dropped"; }), done = live.filter(function (t) { return t.status === "done"; }).length, body;
+        if (byPhase) {
+          var groups = p.phases.map(function (ph) { return { id: ph.number, name: "第 " + ph.number + " 階段　" + ph.name, list: live.filter(function (t) { return String(t.phase) === String(ph.number); }) }; });
+          var loose = live.filter(function (t) { return !p.phases.some(function (ph) { return String(ph.number) === String(t.phase); }); });
+          if (loose.length) groups.push({ id: "x", name: "沒有對到階段的票", list: loose });
+          body = groups.map(function (g) {
+            var finished = g.list.length > 0 && g.list.every(function (t) { return t.status === "done" && !t.findings.length; }), rows = g.list.map(function (t) { return ticketRow(p, t); });
+            var count = g.list.filter(function (t) { return t.status === "done"; }).length + " / " + g.list.length;
+            return [h("tr", { class: "phase-row" }, h("th", { colspan: 7, scope: "rowgroup" }, g.name, h("span", { class: "g-count" }, g.list.length ? "完成 " + count : "還沒切票"))),
+              finished && groups.length > 1 ? foldable(p.key + ":ph" + g.id, "這個階段的 " + g.list.length + " 張票", rows) : rows];
+          });
+        } else {
+          var rank = { doing: 0, review: 1, todo: 2 };
+          var quiet = function (t) { return t.status === "done" && !t.findings.length && !S.fresh[p.key + ":" + t.number]; };
+          var active = live.filter(function (t) { return !quiet(t); }).sort(function (a, b) { return (b.waiting - a.waiting) || ((rank[a.status] === undefined ? 3 : rank[a.status]) - (rank[b.status] === undefined ? 3 : rank[b.status])); });
+          var finishedRows = live.filter(quiet).map(function (t) { return ticketRow(p, t); });
+          body = [active.map(function (t) { return ticketRow(p, t); }), finishedRows.length > 3 ? foldable(p.key + ":done", "已完成的 " + finishedRows.length + " 張票", finishedRows) : finishedRows];
+        }
+        var dropped = p.tickets.filter(function (t) { return t.status === "dropped"; }).map(function (t) { return ticketRow(p, t); });
+        var nPending = pendingDecisions(p).length, errors = p.findings.filter(function (f) { return f.level === "error"; }).length;
+        return h("tbody", {}, byPhase ? null : h("tr", { class: "group" }, h("th", { colspan: 7, scope: "rowgroup" }, link("/p/" + p.key, "g-name", p.name), h("span", { class: "g-count" }, "完成 " + done + " / " + live.length),
+          errors ? h("span", { class: "g-bad" }, mark("bad", 12), errors + " 處格式讀不懂") : null,
+          h("span", { class: "g-links" }, link("/p/" + p.key + "/decisions", null, "決定" + (nPending ? "（" + nPending + " 個等你追認）" : "")), link("/p/" + p.key + "/changelog", null, "變更紀錄"), link("/p/" + p.key + "/graph", null, "commit 圖")))),
+          body, foldable(p.key + ":dropped", "不做了的 " + dropped.length + " 張票", dropped));
+      }));
+  }
+  function problems(p) {
+    var general = p.findings.filter(function (f) { return !p.tickets.some(function (t) { return t.path === f.path; }) && !p.decisions.some(function (d) { return f.path.indexOf("/" + d.number + "-") !== -1; }) && !p.unread.some(function (u) { return u.path === f.path; }); });
+    if (!general.length && !p.unread.length) return null;
+    return h("section", { class: "problems" }, h("h2", {}, "要補或讀不懂的地方"),
+      general.length ? h("ul", { class: "flags" }, general.map(function (f) { var bad = f.level === "error"; return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), h("span", { class: "path" }, f.path), bad ? "格式讀不懂：" + problem(f) : (FLAG[f.code] || f.message)); })) : null,
+      p.unread.map(function (u) { return h("details", { class: "unread" }, h("summary", {}, mark("bad", 12), h("span", { class: "path" }, u.path), "檔名不合格式，讀不懂；點開看原文"), raw(u.text)); }));
+  }
+
+  // ---------- commit graph: one drawing for the whole list, each branch its own line
+  function graphView(p) {
+    var rows = p.commits, RH = 30, LW = 16, X0 = 12, lanes = [], prev = [], segs = [], nodes = [];
+    if (!rows.length) return h("p", { class: "missing" }, "還沒有 commit");
+    rows.forEach(function (c, r) {
+      var hit = [], n, i;
+      lanes.forEach(function (s, k) { if (s === c.sha) hit.push(k); });
+      if (hit.length) n = hit[0]; else { n = lanes.indexOf(null); if (n === -1) { n = lanes.length; lanes.push(null); } }
+      prev.forEach(function (pair, k) { if (pair[0] !== null) segs.push([pair[1], r - 1, pair[0] === c.sha ? n : k, r, pair[0] === c.sha ? n : k]); });
+      hit.slice(1).forEach(function (k) { lanes[k] = null; });
+      var origin = lanes.map(function (_s, k) { return k; });
+      lanes[n] = c.parents.length ? c.parents[0] : null;
+      c.parents.slice(1).forEach(function (parent) {
+        var j = lanes.indexOf(parent);
+        if (j !== -1) { segs.push([n, r, j, r + 1, j]); return; }
+        j = lanes.indexOf(null); if (j === -1) { j = lanes.length; lanes.push(null); origin.push(j); }
+        lanes[j] = parent; origin[j] = n;
+      });
+      while (lanes.length && lanes[lanes.length - 1] === null) lanes.pop();
+      prev = lanes.map(function (s, k) { return [s, k < origin.length ? origin[k] : k]; });
+      nodes.push([n, r, c]);
+    });
+    prev.forEach(function (pair, k) { if (pair[0] !== null) segs.push([pair[1], rows.length - 1, k, rows.length - 0.5, k]); });
+    var cols = 1; nodes.forEach(function (x) { cols = Math.max(cols, x[0] + 1); }); segs.forEach(function (s) { cols = Math.max(cols, s[0] + 1, s[2] + 1); });
+    var width = X0 + LW * cols, X = function (i) { return X0 + i * LW; }, Y = function (r) { return r * RH + RH / 2; }, out = "";
+    segs.forEach(function (s) {
+      var cls = "gl" + (s[4] === 0 ? " main" : ""), mid = (Y(s[1]) + Y(s[3])) / 2;
+      out += s[0] === s[2] ? '<path d="M' + X(s[0]) + " " + Y(s[1]) + "L" + X(s[2]) + " " + Y(s[3]) + '" class="' + cls + '"/>'
+        : '<path d="M' + X(s[0]) + " " + Y(s[1]) + "C" + X(s[0]) + " " + mid + " " + X(s[2]) + " " + mid + " " + X(s[2]) + " " + Y(s[3]) + '" class="' + cls + '"/>';
+    });
+    nodes.forEach(function (x) { var merge = x[2].parents.length > 1; out += '<circle cx="' + X(x[0]) + '" cy="' + Y(x[1]) + '" r="' + (merge ? 4.5 : 3.5) + '" class="gn' + (merge ? " merge" : "") + (x[2].direct ? " direct" : "") + '"/>'; });
+    var list = h("div", { class: "graph", style: "--gw:" + width + "px" }, h("div", { class: "g-row g-head" }, h("span", {}, "改了什麼"), h("span", {}, "屬於"), h("span", {}, "編號"), h("span", {}, "時間")),
+      h("div", { class: "g-body" }, svg(width, RH * rows.length, out, "g-lines"), rows.map(function (c) {
+        return link("/p/" + p.key + "/c/" + c.sha.slice(0, 12), "g-row", h("span", { class: "g-subject" }, c.subject, c.refs.map(function (r) { return h("span", { class: "g-ref" }, r); })),
+          h("span", { class: "g-note" }, commitNote(p, c, true)), h("span", { class: "g-sha" }, c.sha.slice(0, 7)), h("time", {}, day(c.time)));
+      })));
+    return [p.direct.length ? h("p", { class: "ratify" }, mark("need", 12), "有 " + p.direct.length + " 個 commit 沒有經過票；下次叫大腦時它會問你怎麼處理。") : null, list,
+      rows.length >= 150 ? h("p", { class: "more" }, "只顯示最近 150 個 commit。") : null];
+  }
+  function commitNote(p, c, plain) {
+    if (c.ticket) return plain ? h("span", { class: "tag" }, "票 " + c.ticket) : link("/p/" + p.key + "/t/" + c.ticket, "tag", "票 " + c.ticket);
+    if (c.direct) return h("span", { class: "tag need" }, mark("need", 10), "沒有經過票");
+    if (c.evidence) return h("span", { class: "tag" }, "小改動，有證據");
+    return null;
+  }
+
+  // ---------- detail pages
+  function row(label, body, cls) { return h("section", { class: "row " + (cls || "") }, h("h3", {}, label), h("div", { class: "row-body" }, body)); }
+  function ratio(addN, delN, total) {
+    var w = total ? Math.max(4, Math.round(100 * (addN + delN) / total)) : 100;
+    return h("span", { class: "ratio", title: "加 " + addN + " 行，減 " + delN + " 行", style: "width:" + w + "%" }, h("i", { class: "plus", style: "flex:" + (addN || 0.0001) }), h("i", { class: "minus", style: "flex:" + (delN || 0.0001) }));
+  }
+  function decisionItem(d) {
+    var pending = d.by === "agent" && !d.ratified && d.status === "accepted";
+    return h("details", { class: "decision" + (pending ? " need" : "") }, h("summary", {}, h("span", { class: "num" }, d.number), h("span", { class: "d-title" }, d.title),
+      h("span", { class: "who" }, hasError(d) ? [mark("bad", 10), "格式讀不懂"] : pending ? [mark("need", 10), "agent 定的，等你追認"] : (WHO[d.by] || "") + (d.by === "agent" && d.ratified ? "，你追認了" : ""))),
+      findings(d.findings), d.raw ? raw(d.raw) : h("div", { class: "md", html: d.html }));
+  }
+  function ticketPage(p, t) {
+    if (!t) return h("p", { class: "missing" }, "找不到這張票");
+    var commits = t.commits.map(function (s) { return commitOf(p, s); }).filter(Boolean);
+    var decisions = p.decisions.filter(function (d) { return d.ticket === t.number && d.status !== "superseded"; });
+    var waiting = p.waiting.filter(function (w) { return w.ref === t.number; });
+    return h("article", { class: "detail ticket" },
+      h("header", { class: "detail-head" }, h("p", { class: "crumb" }, link("/p/" + p.key, null, p.name), " / 票 " + t.number),
+        h("h1", {}, t.title), h("p", { class: "state" + (t.waiting ? " need" : "") }, mark(ticketKind(t), 14), stateWord(t), t.branch ? h("span", { class: "tag" }, "分支 " + t.branch) : null, freshTag(p, t.number)), findings(t.findings)),
+      t.raw ? row("原文", raw(t.raw), "bad") : null,
+      waiting.length ? row("等你決定", waiting.map(function (w) { return h("p", { html: w.html }); }), "need") : null,
+      row("你的原話", t.request ? h("div", { class: "md quote", html: t.request }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
+      row("做完的樣子", t.done ? h("div", { class: "md", html: t.done }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
+      row("相關的 commit", commits.length ? h("ul", { class: "commit-list" }, commits.map(function (c) {
+        return h("li", {}, link("/p/" + p.key + "/c/" + c.sha.slice(0, 12), "sha", c.sha.slice(0, 7)), h("span", { class: "subject" }, c.subject), h("time", {}, day(c.time)));
+      })) : h("p", { class: "missing" }, "還沒有 commit")),
+      commits.length ? row("實際改了什麼", changedFiles(p, commits)) : null,
+      row("驗收的證據", t.evidence ? h("div", { class: "md evidence", html: t.evidence }) : h("p", { class: "missing" }, mark("warn", 12), t.status === "done" ? "完成了但沒有留證據" : "做完才會有")),
+      t.reviewed ? row("獨立審查", h("p", {}, t.reviewed === "no" ? [mark("warn", 12), " 沒有經過獨立審查"] : ["核准的版本：", commitOf(p, t.reviewed) ? link("/p/" + p.key + "/c/" + t.reviewed.slice(0, 12), "sha", t.reviewed.slice(0, 7)) : t.reviewed.slice(0, 7)])) : null,
+      t.more.map(function (m) { return row(m.name, h("div", { class: "md", html: m.html })); }),
+      decisions.length ? row("相關的決定", decisions.map(decisionItem)) : null);
+  }
+  // What a ticket really changed: its merge compared with the main line, else its branch commits added up.
+  function changedFiles(p, commits) {
+    var merge = commits.filter(function (c) { return c.parents.length > 1; })[0], wanted = merge ? [merge] : commits, box = h("div", { class: "files static" }, h("p", { class: "missing" }, "正在讀取…"));
+    Promise.all(wanted.map(function (c) { return loadCommit(p, c.sha); })).then(function (details) {
+      var files = {}, names, total = 1, noisy = 0;
+      details.forEach(function (d) { ((d && d.files) || []).forEach(function (f) { if (f.noisy || f.path.indexOf("docs/") === 0) { noisy++; return; } files[f.path] = files[f.path] || { add: 0, del: 0 }; files[f.path].add += f.add; files[f.path].del += f.del; }); });
+      names = Object.keys(files).sort(function (a, b) { return (files[b].add + files[b].del) - (files[a].add + files[a].del); });
+      names.forEach(function (n) { total = Math.max(total, files[n].add + files[n].del); });
+      box.textContent = "";
+      add(box, names.slice(0, 10).map(function (n) { return h("div", { class: "file" }, h("span", { class: "file-path" }, n), h("span", { class: "file-count" }, "+" + files[n].add + " −" + files[n].del), h("span", { class: "ratio-box" }, ratio(files[n].add, files[n].del, total))); }));
+      if (!names.length) add(box, h("p", { class: "missing" }, "只改了文件或工具自動產生的檔"));
+      if (names.length > 10 || noisy) add(box, h("p", { class: "more" }, "另外 " + (Math.max(0, names.length - 10) + noisy) + " 個檔（文件和工具自動產生的），點上面的 commit 看"));
+    });
+    return box;
+  }
+  function loadCommit(p, sha) {
+    var id = p.key + "/" + sha;
+    if (!S.commits[id]) S.commits[id] = fetch("/api/commit/" + encodeURIComponent(p.key) + "/" + sha).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    return S.commits[id];
+  }
+  function diffView(file) {
+    var pre = h("pre", { class: "diff" });
+    (file.patch || "").split("\n").forEach(function (line) {
+      var cls = line.indexOf("@@") === 0 ? "hunk" : line[0] === "+" ? "plus" : line[0] === "-" ? "minus" : "";
+      pre.appendChild(h("span", { class: cls }, line + "\n"));
+    });
+    return pre;
+  }
+  function commitPage(p, c, sha) {
+    var box = h("article", { class: "detail commit" }, h("p", { class: "missing" }, "正在讀取…"));
+    loadCommit(p, c ? c.sha : sha).then(function (d) {
+      box.textContent = "";
+      if (!d) { add(box, h("p", { class: "missing" }, mark("bad", 12), "找不到這個 commit")); return; }
+      var lines = d.message.split("\n"), addN = 0, delN = 0, total = 1, files = d.files.slice().sort(function (a, b) { return (a.noisy - b.noisy) || ((b.add + b.del) - (a.add + a.del)); });
+      files.forEach(function (f) { addN += f.add; delN += f.del; if (!f.noisy) total = Math.max(total, f.add + f.del); });
+      add(box, [h("header", { class: "detail-head" }, h("p", { class: "crumb" }, link("/p/" + p.key + "/graph", null, p.name + " 的 commit 圖"), " / " + d.sha.slice(0, 7)),
+        h("h1", {}, lines[0]), h("p", { class: "state" }, d.author + " · " + day(d.time) + " · " + files.length + " 個檔，加 " + addN + " 行、減 " + delN + " 行" + (d.parents.length > 1 ? "（合併，和主線比）" : ""), c ? commitNote(p, c) : null),
+        lines.slice(1).join("\n").trim() ? h("pre", { class: "message" }, lines.slice(1).join("\n").trim()) : null),
+        files.length ? h("div", { class: "files" }, files.map(function (f) {
+          var body = h("div", { class: "file-diff", hidden: "" });
+          var head = h("button", { class: "file", type: "button", "aria-expanded": "false", on: { click: function () {
+            var open = body.hasAttribute("hidden");
+            if (open) { body.removeAttribute("hidden"); if (!body.firstChild) body.appendChild(f.binary ? h("p", { class: "missing" }, "二進位檔，沒有文字差異") : diffView(f)); } else body.setAttribute("hidden", "");
+            head.setAttribute("aria-expanded", String(open));
+          } } }, h("span", { class: "file-path" }, f.path), h("span", { class: "file-count" }, f.binary ? "二進位" : "+" + f.add + " −" + f.del), h("span", { class: "ratio-box" }, f.binary ? null : ratio(f.add, f.del, Math.max(total, f.add + f.del))));
+          return [head, body];
+        })) : h("p", { class: "missing" }, "這個 commit 沒有改任何檔")]);
+    });
+    return box;
+  }
+  function decisionsPage(p) {
+    var live = p.decisions.filter(function (d) { return d.status !== "superseded"; }), pending = pendingDecisions(p);
+    var rest = live.filter(function (d) { return pending.indexOf(d) === -1; }), groups = {};
+    rest.forEach(function (d) { var k = d.ticket || ""; (groups[k] = groups[k] || []).push(d); });
+    if (!p.decisions.length) return h("p", { class: "missing" }, "還沒有記下任何決定。");
+    return h("article", { class: "detail" }, pending.length ? row("等你追認", pending.map(decisionItem), "need") : null,
+      Object.keys(groups).sort().map(function (k) {
+        var t = k && ticket(p, k), list = groups[k], body = list.map(decisionItem);
+        return row(k ? "票 " + k + (t ? "　" + t.title : "") : "整個項目", list.length > 6 ? h("details", { class: "fold-list" }, h("summary", {}, list.length + " 個決定"), body) : body);
+      }), p.decisions.length !== live.length ? h("p", { class: "more" }, "被取代的 " + (p.decisions.length - live.length) + " 個決定已隱藏。") : null);
+  }
+  function docPage(htmlText, empty) { return h("article", { class: "detail" }, htmlText ? h("div", { class: "md", html: htmlText }) : h("p", { class: "missing" }, empty)); }
+  function retrosPage(p) {
+    if (!p.retros.length) return h("p", { class: "missing" }, "還沒有做過回顧。");
+    return h("article", { class: "detail" }, p.retros.map(function (r, i) { return h("details", { class: "decision", open: i === 0 ? "" : null }, h("summary", {}, h("span", { class: "num" }, r.date || "日期讀不懂"), h("span", { class: "d-title" }, r.title)), h("div", { class: "md", html: r.html })); }));
+  }
+  function architecturePage(p) {
+    if (!p.architecture) return h("p", { class: "missing" }, mark("warn", 12), "這個項目沒有架構檔（docs/ARCHITECTURE.md）。");
+    return h("article", { class: "detail" }, p.architecture.diagrams.length ? p.architecture.diagrams.map(flowchart) : h("p", { class: "missing" }, mark("warn", 12), "架構檔裡沒有圖。"),
+      h("div", { class: "md", html: p.architecture.html }));
+  }
+
+  // ---------- a small flowchart drawer for the subset of Mermaid these docs use
+  function flowchart(source) {
+    var fail = function () { return h("figure", { class: "chart" }, h("p", { class: "missing bad" }, mark("bad", 12), "這張圖的寫法畫不出來，照原文顯示"), raw(source)); };
+    try {
+      var text = "", open = false, k, first, dir, nodes = {}, order = [], edges = [];
+      for (k = 0; k < source.length; k++) { var ch = source[k]; if (ch === '"') open = !open; text += (ch === "\n" && open) ? "\\n" : ch; }
+      var lines = text.split("\n").map(function (l) { return l.replace(/%%.*$/, "").trim(); }).filter(Boolean);
+      first = /^(flowchart|graph)\s*(LR|RL|TD|TB|BT)?/i.exec(lines[0] || "");
+      if (!first) return fail();
+      dir = (first[2] || "TD").toUpperCase();
+      var NODE = /^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*(\[\[|\[\(|\(\[|\(\(|\[|\(|\{|>)?/;
+      var CLOSE = { "[[": "]]", "[(": ")]", "([": "])", "((": "))", "[": "]", "(": ")", "{": "}", ">": "]" };
+      var readNode = function (str) {
+        var m = NODE.exec(str); if (!m) return null;
+        var id = m[1], rest = str.slice(m[0].length), shape = m[2] || "", label = null;
+        if (shape) { var end = rest.indexOf(CLOSE[shape]); if (end === -1) return null; label = rest.slice(0, end).trim().replace(/^"|"$/g, ""); rest = rest.slice(end + CLOSE[shape].length); }
+        if (!nodes[id]) { nodes[id] = { id: id, label: id, shape: "" }; order.push(id); }
+        if (label !== null) { nodes[id].label = label; nodes[id].shape = shape; }
+        return { id: id, rest: rest.trim() };
+      };
+      var EDGE = /^(?:(--|==|-\.)\s*"?([^">|]*?)"?\s*(-->|==>|\.->|---|-\.-)|(-->|---|==>|-\.->|-\.-|--o|--x|<-->))\s*(?:\|\s*"?([^|"]*)"?\s*\|)?\s*/;
+      lines.slice(1).forEach(function (line) {
+        if (/^(subgraph|end$|classDef|class |style |linkStyle|direction|click )/.test(line)) return;
+        var left = readNode(line); if (!left) return;
+        var from = [left.id], rest = left.rest, guard = 0;
+        while (rest && guard++ < 20) {
+          if (rest[0] === "&") { var more = readNode(rest.slice(1).trim()); if (!more) break; from.push(more.id); rest = more.rest; continue; }
+          var e = EDGE.exec(rest); if (!e) break;
+          var label = (e[2] || e[5] || "").trim(), style = /\./.test(e[0]) ? "dot" : "", to = [], right = readNode(rest.slice(e[0].length)); if (!right) break;
+          to.push(right.id); rest = right.rest;
+          while (rest[0] === "&") { var again = readNode(rest.slice(1).trim()); if (!again) break; to.push(again.id); rest = again.rest; }
+          from.forEach(function (a) { to.forEach(function (b) { edges.push({ a: a, b: b, label: label, style: style, arrow: !/---|-\.-$/.test(e[3] || e[4]) }); }); });
+          from = to;
+        }
+      });
+      if (!order.length) return fail();
+      // layers: longest path from the sources, ignoring edges that would close a cycle
+      var rank = {}, state = {}, incoming = {}, walk = function (id) {
+        state[id] = 1;
+        edges.forEach(function (e) { if (e.a !== id || e.a === e.b) return; if (state[e.b] === 1) e.back = true; else if (!state[e.b]) walk(e.b); });
+        state[id] = 2;
+      }, depth = function (id) {
+        if (rank[id] !== undefined) return rank[id];
+        var best = 0; rank[id] = 0;
+        edges.forEach(function (e) { if (e.b === id && !e.back && e.a !== id) best = Math.max(best, depth(e.a) + 1); });
+        rank[id] = best; return best;
+      };
+      edges.forEach(function (e) { if (e.a !== e.b) incoming[e.b] = true; });
+      order.filter(function (id) { return !incoming[id]; }).concat(order).forEach(function (id) { if (!state[id]) walk(id); });
+      order.forEach(depth);
+      var layers = []; order.forEach(function (id) { (layers[rank[id]] = layers[rank[id]] || []).push(id); });
+      var horizontal = dir === "LR" || dir === "RL", px = function (s) { var w = 0; for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 255 ? 14 : 7.6; return w; };
+      order.forEach(function (id) { var n = nodes[id]; n.lines = n.label.split(/\\n|<br\s*\/?>/).map(function (s) { return s.trim(); }); n.w = Math.max.apply(null, n.lines.map(px)) + 28; n.h = n.lines.length * 19 + 20; });
+      var widest = 0, tallest = 0;
+      edges.forEach(function (e) { if (!e.label) return; var parts = e.label.split(/\\n|<br\s*\/?>/); widest = Math.max(widest, Math.max.apply(null, parts.map(px))); tallest = Math.max(tallest, parts.length * 16); });
+      var gapMain = horizontal ? Math.max(64, widest + 56) : Math.max(56, tallest + 48), gapCross = 22, pos = 0, extent = 0;
+      layers.forEach(function (layer) {
+        var size = Math.max.apply(null, layer.map(function (id) { return horizontal ? nodes[id].w : nodes[id].h; })), cross = 0;
+        layer.forEach(function (id) { var n = nodes[id]; if (horizontal) { n.x = pos + (size - n.w) / 2; n.y = cross; cross += n.h + gapCross; } else { n.y = pos + (size - n.h) / 2; n.x = cross; cross += n.w + gapCross; } });
+        layer.cross = cross - gapCross; extent = Math.max(extent, layer.cross); pos += size + gapMain;
+      });
+      layers.forEach(function (layer) { var shift = (extent - layer.cross) / 2; layer.forEach(function (id) { if (horizontal) nodes[id].y += shift; else nodes[id].x += shift; }); });
+      if (dir === "RL" || dir === "BT") order.forEach(function (id) { var n = nodes[id]; if (horizontal) n.x = pos - gapMain - n.x - n.w; else n.y = pos - gapMain - n.y - n.h; });
+      var W = (horizontal ? pos - gapMain : extent) + 2, H = (horizontal ? extent : pos - gapMain) + 2, out = '<defs><marker id="fc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fc-head"/></marker></defs>';
+      var edge = function (n, tx, ty) { var cx = n.x + n.w / 2, cy = n.y + n.h / 2, dx = tx - cx, dy = ty - cy, s = Math.min(dx ? (n.w / 2) / Math.abs(dx) : 1e9, dy ? (n.h / 2) / Math.abs(dy) : 1e9); return [cx + dx * s, cy + dy * s]; };
+      edges.forEach(function (e, i) {
+        var a = nodes[e.a], b = nodes[e.b]; if (a === b) return;
+        var twin = edges.some(function (o) { return o !== e && o.a === e.b && o.b === e.a; }), bend = e.back ? 40 : twin ? -30 : 0, mx = (a.x + a.w / 2 + b.x + b.w / 2) / 2 + (horizontal ? 0 : bend), my = (a.y + a.h / 2 + b.y + b.h / 2) / 2 + (horizontal ? bend : 0);
+        var p1 = edge(a, mx, my), p2 = edge(b, mx, my);
+        out += '<path d="M' + p1[0] + " " + p1[1] + "Q" + mx + " " + my + " " + p2[0] + " " + p2[1] + '" class="fc-line ' + e.style + '"' + (e.arrow ? ' marker-end="url(#fc-arrow)"' : "") + "/>";
+        if (e.label) { var parts = e.label.split(/\\n|<br\s*\/?>/), lw = Math.max.apply(null, parts.map(px)) + 10, lh = parts.length * 16 + 4;
+          out += '<rect x="' + (mx - lw / 2) + '" y="' + (my - lh / 2) + '" width="' + lw + '" height="' + lh + '" class="fc-label-bg"/>';
+          parts.forEach(function (t, j) { out += '<text x="' + mx + '" y="' + (my - lh / 2 + 15 + j * 16) + '" class="fc-label">' + esc(t) + "</text>"; }); }
+      });
+      order.forEach(function (id) {
+        var n = nodes[id], round = n.shape === "(" || n.shape === "([" ? 14 : n.shape === "((" ? n.h / 2 : 2;
+        if (n.shape === "{") out += '<path d="M' + (n.x + n.w / 2) + " " + (n.y - 6) + "L" + (n.x + n.w + 10) + " " + (n.y + n.h / 2) + "L" + (n.x + n.w / 2) + " " + (n.y + n.h + 6) + "L" + (n.x - 10) + " " + (n.y + n.h / 2) + 'Z" class="fc-node"/>';
+        else out += '<rect x="' + n.x + '" y="' + n.y + '" width="' + n.w + '" height="' + n.h + '" rx="' + round + '" class="fc-node' + (n.shape === "[(" ? " store" : "") + '"/>';
+        if (n.shape === "[(") out += '<path d="M' + n.x + " " + (n.y + 7) + "H" + (n.x + n.w) + '" class="fc-line"/>';
+        n.lines.forEach(function (t, j) { out += '<text x="' + (n.x + n.w / 2) + '" y="' + (n.y + 23 + j * 19) + '" class="fc-text">' + esc(t) + "</text>"; });
+      });
+      var pad = 14, drawing = svg(W + pad * 2, H + pad * 2, '<g transform="translate(' + pad + " " + pad + ')">' + out + "</g>", "fc");
+      drawing.removeAttribute("aria-hidden"); drawing.setAttribute("role", "img"); drawing.setAttribute("aria-label", "架構圖：" + order.map(function (id) { return nodes[id].lines.join(" "); }).join("、"));
+      return h("figure", { class: "chart" }, h("div", { class: "scroll" }, drawing));
+    } catch (error) { return fail(); }
+  }
+
+  // ---------- shell
+  function themeButton() {
+    return h("button", { class: "theme", type: "button", on: { click: function () {
+      var root = document.documentElement, next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next); try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+    } } }, "深色 / 淺色");
+  }
+  function legend() {
+    var item = function (k, text) { return h("span", { class: "legend-item" + (k === "need" ? " need" : k === "bad" ? " bad" : "") }, mark(k, 12), text); };
+    return h("footer", { class: "legend" }, h("span", { class: "legend-title" }, "圖例"), item("todo", "待辦"), item("doing", "實作中"), item("review", "審查中"), item("done", "完成"),
+      item("blocked", "卡住"), item("need", "等你決定"), item("warn", "缺資料或過期"), item("bad", "格式讀不懂"), item("new", "剛更新"));
+  }
+  function route() {
+    var parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    if (parts[0] !== "p") return { view: "home" };
+    var r = { view: parts[2] || "progress", p: project(parts[1]), arg: parts[3] };
+    if (parts[2] === "t") r.view = "ticket"; if (parts[2] === "c") r.view = "commit";
+    return r.p ? r : { view: "missing" };
+  }
+  function tabs(r) {
+    var p = r.p, on = function (v) { return r.view === v || (v === "progress" && r.view === "ticket") || (v === "graph" && r.view === "commit") ? "page" : null; };
+    var tab = function (view, label) { return h("a", { href: "#/p/" + p.key + (view === "progress" ? "" : "/" + view), "aria-current": on(view) }, label); };
+    return h("div", { class: "sub" }, h("h1", {}, p.name), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), tab("architecture", "架構"), tab("workflow", "流程"),
+      tab("decisions", "決定" + (pendingDecisions(p).length ? "（" + pendingDecisions(p).length + "）" : "")), tab("changelog", "變更紀錄"), tab("retros", "回顧"), tab("graph", "commit 圖")));
+  }
+  function page(r) {
+    var D = S.data, body, latest = 0;
+    D.projects.forEach(function (p) { if (p.commits && p.commits[0]) latest = Math.max(latest, p.commits[0].time); });
+    var top = h("header", { class: "board-top" }, link("/", "brand", "項目現況"), h("span", { class: "top-meta" }, D.projects.length + " 個項目" + (latest ? " · 最後變動 " + ago(latest) : "")),
+      h("nav", { class: "top-projects", "aria-label": "項目" }, D.projects.map(function (p) { return h("a", { href: "#/p/" + p.key, "aria-current": r.p === p ? "page" : null }, p.waiting && p.waiting.length ? mark("need", 10) : null, p.name); })), themeButton());
+    if (!D.projects.length) body = h("div", { class: "empty" }, h("h1", {}, "還沒有項目"), h("p", {}, "這裡會列出每一個有 docs/STATUS.md 的 repo。在一個項目裡叫大腦開工，它就會出現在這裡。"));
+    else if (r.view === "home") body = [h("div", { class: "now-grid" }, needRows(D.projects.filter(function (p) { return !p.broken; })), sayRows(D.projects.filter(function (p) { return !p.broken; }))), changesBlock(), board(D.projects, false)];
+    else if (r.view === "missing") body = h("p", { class: "missing" }, mark("bad", 12), "找不到這個項目，它可能已經不在清單上。");
+    else if (r.p.broken) body = h("p", { class: "missing bad" }, mark("bad", 12), "這個項目讀不出來：" + r.p.broken);
+    else if (r.view === "ticket") body = ticketPage(r.p, ticket(r.p, r.arg));
+    else if (r.view === "commit") body = commitPage(r.p, commitOf(r.p, r.arg), r.arg);
+    else if (r.view === "graph") body = graphView(r.p);
+    else if (r.view === "decisions") body = decisionsPage(r.p);
+    else if (r.view === "changelog") body = docPage(r.p.changelog, "還沒有變更紀錄。");
+    else if (r.view === "workflow") body = docPage(r.p.workflow, "這個項目沒有寫流程（docs/WORKFLOW.md）。");
+    else if (r.view === "retros") body = retrosPage(r.p);
+    else if (r.view === "architecture") body = architecturePage(r.p);
+    else body = [h("div", { class: "now-grid" }, needRows([r.p]), sayRows([r.p])), r.p.next ? h("div", { class: "md next", html: r.p.next }) : null, changesBlock(r.p), board([r.p], true),
+      r.p.unverified.length ? h("table", { class: "board plain" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
+    return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
+      h("main", {}, r.p && !r.p.broken && r.view !== "missing" ? tabs(r) : null, h("div", { class: "content view-" + r.view }, body), legend())];
+  }
+  var lastRoute = null;
+  function draw(keepScroll) {
+    if (!S.data) return;
+    var app = document.getElementById("app"), y = window.scrollY, same = lastRoute === location.hash;
+    var openDetails = same ? Array.prototype.map.call(app.querySelectorAll("details"), function (d) { return d.open; }) : null;
+    var openFiles = same ? Array.prototype.map.call(app.querySelectorAll(".file-diff"), function (d) { return !d.hasAttribute("hidden"); }) : null;
+    app.textContent = ""; add(app, page(route()));
+    if (openDetails) Array.prototype.forEach.call(app.querySelectorAll("details"), function (d, i) { if (openDetails[i]) d.open = true; });
+    if (openFiles && openFiles.some(Boolean)) setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll("button.file"), function (b, i) { if (openFiles[i]) b.click(); }); }, 60);
+    window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
+  }
+  var etag = null;
+  function poll() {
+    fetch("/api/state", { headers: etag ? { "If-None-Match": etag } : {} }).then(function (r) {
+      var wasDown = !!S.error; S.error = null;
+      if (r.status === 304) { if (wasDown) draw(true); return null; }
+      if (!r.ok) throw new Error("bad status");
+      etag = r.headers.get("ETag"); return r.json();
+    }).then(function (data) { if (data) { receive(data); S.commits = {}; draw(true); } }).catch(function () {
+      var first = !S.error; S.error = "連不上 dashboard 的伺服器，畫面停在上一次讀到的內容。請大腦重新啟動它。";
+      if (first && S.data) draw(true); else if (!S.data) document.getElementById("app").textContent = S.error;
+    });
+  }
+  try { var saved = localStorage.getItem(THEME_KEY); if (saved) document.documentElement.setAttribute("data-theme", saved); } catch (e) {}
+  window.addEventListener("hashchange", function () { draw(false); });
+  poll(); setInterval(poll, 4000);
+})();
