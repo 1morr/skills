@@ -337,13 +337,24 @@
     var commits = t.commits.map(function (s) { return commitOf(p, s); }).filter(Boolean);
     var decisions = p.decisions.filter(function (d) { return d.ticket === t.number && d.status !== "superseded"; });
     var waiting = p.waiting.filter(function (w) { return w.ref === t.number; });
+    var trying = (p["try"] || []).filter(function (x) { return x.ref === t.number; });
+    var before = (t.needs || []).map(function (n) { return ticket(p, n); }).filter(Boolean);
+    var after = p.tickets.filter(function (o) { return (o.needs || []).indexOf(t.number) !== -1 && o.status !== "dropped"; });
+    function chain(label, list) {
+      return list.length ? h("div", { class: "chain" }, h("span", { class: "chain-label" }, label), h("div", { class: "chain-items" }, list.map(function (o) {
+        return link("/p/" + p.key + "/t/" + o.number, "chain-item", mark(ticketKind(o), 12), h("span", { class: "num" }, o.number), h("span", {}, titled(o.title)));
+      }))) : null;
+    }
     return h("article", { class: "detail ticket" },
       h("header", { class: "detail-head" }, h("p", { class: "crumb" }, link("/p/" + p.key, null, p.name), " / 票 " + t.number),
-        h("h1", {}, titled(t.title)), h("p", { class: "state" + (t.waiting ? " need" : "") }, mark(ticketKind(t), 14), stateWord(t), t.branch ? h("span", { class: "tag" }, "分支 " + t.branch) : null, freshTag(p, t.number)), findings(t.findings)),
+        h("h1", {}, titled(t.title)), t.lead ? h("div", { class: "md lead", html: t.lead }) : null, h("p", { class: "state" + (t.waiting ? " need" : "") }, mark(ticketKind(t), 14), stateWord(t), t.branch ? h("span", { class: "tag" }, "分支 " + t.branch) : null, freshTag(p, t.number)), findings(t.findings)),
       t.raw ? row("原文", raw(t.raw), "bad") : null,
       waiting.length ? row("等你決定", waiting.map(function (w) { return h("p", { html: w.html }); }), "need") : null,
       row("你的原話", t.request ? h("div", { class: "md quote", html: t.request }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
       row("做完的樣子", t.done ? h("div", { class: "md", html: t.done }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
+      t.risk ? row("要小心", h("p", { html: t.risk }), "care") : null,
+      before.length || after.length ? row("前後的票", [chain("要先做完", before), chain("做完才能開始", after)]) : null,
+      trying.length ? row("現在可以試", trying.map(function (x) { return h("p", { html: x.html }); })) : null,
       row("相關的 commit", commits.length ? h("ul", { class: "commit-list" }, commits.map(function (c) {
         return h("li", {}, link("/p/" + p.key + "/c/" + c.sha.slice(0, 12), "sha", c.sha.slice(0, 7)), h("span", { class: "subject" }, c.subject), h("time", {}, day(c.time)));
       })) : h("p", { class: "missing" }, "還沒有 commit")),

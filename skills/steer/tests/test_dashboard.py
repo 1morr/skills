@@ -172,6 +172,18 @@ class StateTests(unittest.TestCase):
         self.assertEqual(waiting["commits"], [self.shas["branch"]])
         self.assertIsNotNone(waiting["last"])
 
+    def test_ticket_says_what_it_is_for_what_it_needs_and_what_to_watch(self):
+        plain = self.ticket("001")
+        self.assertEqual((plain["lead"], plain["needs"], plain["risk"]), ("", [], None))
+        text = TICKET.format(status="todo", extra="needs: 001\nrisk: changes how saved times are stored; old ones must survive\n",
+                             title="Sign in", evidence="")
+        self.repo.write("docs/tickets/002-sign-in.md", text.replace("# Sign in\n", "# Sign in\n\nAfter this, friends keep their picks.\n"))
+        second = [t for t in dashboard.project_state("pick-a-time", self.repo.root)["tickets"] if t["number"] == "002"][0]
+        self.assertIn("friends keep their picks", second["lead"])
+        self.assertEqual(second["needs"], ["001"])
+        self.assertIn("old ones must survive", second["risk"])
+        self.assertIn("small tool", second["request"], "the lead is not part of the request")
+
     def test_lists_the_other_checkouts_where_work_is_going_on(self):
         self.assertEqual(self.state["worktrees"], [], "the main checkout is not listed")
         side = os.path.join(self.repo.base, "side-002")

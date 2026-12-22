@@ -325,6 +325,8 @@ def project_state(key, root):
             "number": doc.number, "title": doc.title or doc.path, "status": doc.meta.get("status"),
             "phase": doc.meta.get("phase"), "blocked": doc.meta.get("blocked"), "reviewed": doc.meta.get("reviewed"),
             "waiting": doc.number in waiting_refs, "path": doc.path, "afterFact": "after-the-fact" in doc.flags,
+            "lead": render(doc.intro(), link), "needs": docs_check.needs_of(doc),
+            "risk": inline(str(doc.meta["risk"]), link) if doc.meta.get("risk") and not isinstance(doc.meta["risk"], list) else None,
             "request": render(doc.section("Request"), link), "done": render(doc.section("Done when"), link),
             "evidence": render(doc.section("Evidence"), link),
             "more": [{"name": name, "html": render(text, link)} for name, text in doc.sections if name not in known and text],

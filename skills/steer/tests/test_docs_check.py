@@ -113,6 +113,19 @@ class FormatTests(Base):
         self.repo.commit("docs: plan")
         self.assertEqual(self.repo.codes(), [])
 
+    def test_needs_names_tickets_that_must_come_first(self):
+        self.repo.write("docs/tickets/001-pick-a-time.md", ticket())
+        self.repo.write("docs/tickets/003-share.md", ticket(extra="needs: [001, 2]\n"))
+        project = docs_check.Project(self.repo.root)
+        third = [doc for doc in project.tickets if doc.number == "003"][0]
+        self.assertEqual(docs_check.needs_of(third), ["001", "002"])
+        self.assertEqual(self.repo.codes(), [])
+        self.repo.write("docs/tickets/003-share.md", ticket(extra="needs: 003, 009\n"))
+        project = docs_check.Project(self.repo.root)
+        self.assertEqual(sorted(f.message for f in project.findings),
+                         ["needs 009, which is not a ticket", "needs names the ticket itself"])
+        self.assertEqual(self.repo.codes("error"), [], "a wrong number is missing data, not an unreadable file")
+
     def test_unknown_status_is_an_error_with_its_line(self):
         self.repo.write("docs/tickets/001-pick-a-time.md", ticket(status="wip"))
         project = docs_check.Project(self.repo.root)

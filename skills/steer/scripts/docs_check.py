@@ -25,8 +25,8 @@ error 是格式讀不懂；warn 是檔案讀得懂，但資料缺了或過期了
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
   docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try 可有可無）
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
-  docs/tickets/NNN-slug.md     檔頭：status、phase、reviewed、blocked
-                               標題：# <票名>、## Request、## Done when、## Evidence
+  docs/tickets/NNN-slug.md     檔頭：status、phase、reviewed、blocked、needs、risk
+                               標題：# <票名>（它下面第一段是給使用者看的說明）、## Request、## Done when、## Evidence
   docs/decisions/NNNN-slug.md  檔頭：status、decided-by、ratified、ticket、superseded-by
                                標題：# <決定的名稱>
 """
@@ -160,6 +160,20 @@ def _clean(value):
     if value.startswith("[") and value.endswith("]"):
         return [_clean(part) for part in value[1:-1].split(",") if part.strip()]
     return value
+
+
+def needs_of(doc):
+    """Ticket numbers a ticket's `needs:` names, zero-padded, in order."""
+    value = doc.meta.get("needs")
+    if value is None:
+        return []
+    text = ",".join(value) if isinstance(value, list) else str(value)
+    out = []
+    for number in re.findall(r"\d{1,4}", text):
+        number = number.zfill(3)
+        if number not in out:
+            out.append(number)
+    return out
 
 
 def section_of(text, name):
@@ -558,6 +572,13 @@ class Project(object):
     def _check_refs(self):
         tickets = set(doc.number for doc in self.tickets)
         decisions = set(doc.number for doc in self.decisions)
+        for doc in self.tickets:
+            for number in needs_of(doc):
+                if number == doc.number:
+                    self._add("warn", doc.path, "needs names the ticket itself", "ref", doc.meta_lines.get("needs"), doc=doc)
+                elif number not in tickets:
+                    self._add("warn", doc.path, "needs %s, which is not a ticket" % number, "ref",
+                              doc.meta_lines.get("needs"), doc=doc)
         for doc in self.decisions:
             ticket = doc.meta.get("ticket")
             if ticket is not None and str(ticket).zfill(3) not in tickets:

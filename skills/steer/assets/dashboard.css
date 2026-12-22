@@ -319,3 +319,12 @@ td.fold { padding: 0 0 0 4px; }
 .hint { display: block; font-size: var(--small); font-weight: 400; color: var(--soft); max-width: 70ch; margin-top: 4px; }
 caption .hint { margin: 2px 0 2px; } .next-box > .hint { margin-top: 6px; }
 .ratify-row .say { border-top: 0; padding-top: 0; margin: 8px 0 10px; } .ratify-row .hint { margin-top: 0; }
+/* ticket page: what it is for, what to watch, what comes before and after */
+.detail-head .lead { max-width: 80ch; margin: 0 0 8px; font-size: 15px; line-height: 1.55; }
+.row.care > h3 { color: var(--ink); }
+.chain { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 2px 8px; align-items: baseline; } .chain + .chain { margin-top: 8px; }
+.chain-label { color: var(--soft); font-size: var(--small); }
+.chain-items { display: grid; gap: 4px; justify-items: start; }
+.chain-item { display: inline-flex; gap: .45em; align-items: baseline; text-decoration: none; color: var(--ink); } .chain-item:hover { text-decoration: underline; }
+.chain-item .mark { align-self: center; flex: none; } .chain-item .num { color: var(--soft); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .chain { grid-template-columns: minmax(0, 1fr); } }
