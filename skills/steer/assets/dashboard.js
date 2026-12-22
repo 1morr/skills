@@ -498,11 +498,21 @@
       layers.forEach(function (layer) { var shift = (extent - layer.cross) / 2; layer.forEach(function (id) { if (horizontal) nodes[id].y += shift; else nodes[id].x += shift; }); });
       if (dir === "RL" || dir === "BT") order.forEach(function (id) { var n = nodes[id]; if (horizontal) n.x = pos - gapMain - n.x - n.w; else n.y = pos - gapMain - n.y - n.h; });
       var W = (horizontal ? pos - gapMain : extent) + 2, H = (horizontal ? extent : pos - gapMain) + 2, out = '<defs><marker id="fc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fc-head"/></marker></defs>';
+      var backs = 0, skips = 0, before = 0, after = 0;
       var labels = "", edge = function (n, tx, ty) { var cx = n.x + n.w / 2, cy = n.y + n.h / 2, dx = tx - cx, dy = ty - cy, s = Math.min(dx ? (n.w / 2) / Math.abs(dx) : 1e9, dy ? (n.h / 2) / Math.abs(dy) : 1e9); return [cx + dx * s, cy + dy * s]; };
       edges.forEach(function (e, i) {
         var a = nodes[e.a], b = nodes[e.b]; if (a === b) return;
         var twin = edges.some(function (o) { return o !== e && o.a === e.b && o.b === e.a; }), words = e.label ? e.label.split(/\\n|<br\s*\/?>/) : [];
-        var span = !words.length ? 28 : horizontal ? words.length * 16 + 16 : Math.max.apply(null, words.map(px)) + 22, bend = e.back ? span : twin ? -span : 0, mx = (a.x + a.w / 2 + b.x + b.w / 2) / 2 + (horizontal ? 0 : bend), my = (a.y + a.h / 2 + b.y + b.h / 2) / 2 + (horizontal ? bend : 0);
+        var span = !words.length ? 28 : horizontal ? words.length * 16 + 16 : Math.max.apply(null, words.map(px)) + 22, bend = e.back ? span : twin ? -span : 0;
+        // an edge that jumps over whole layers swings wide of the boxes in between: back edges on one side, forward ones on the other
+        var lo = Math.min(rank[e.a], rank[e.b]), hi = Math.max(rank[e.a], rank[e.b]), clear = 0;
+        if (hi - lo > 1) {
+          order.forEach(function (id) { if (rank[id] > lo && rank[id] < hi) clear = Math.max(clear, (horizontal ? nodes[id].h : nodes[id].w) / 2); });
+          bend = (e.back ? 1 : -1) * (2 * (clear + 22) + 30 * (e.back ? backs++ : skips++));
+        }
+        var centre = horizontal ? (a.y + a.h / 2 + b.y + b.h / 2) / 2 : (a.x + a.w / 2 + b.x + b.w / 2) / 2, reach = (words.length ? (horizontal ? words.length * 8 + 4 : Math.max.apply(null, words.map(px)) / 2 + 6) : 0) + 8;
+        after = Math.max(after, centre + bend / 2 + reach - extent); before = Math.max(before, reach - (centre + bend / 2));
+        var mx = (a.x + a.w / 2 + b.x + b.w / 2) / 2 + (horizontal ? 0 : bend), my = (a.y + a.h / 2 + b.y + b.h / 2) / 2 + (horizontal ? bend : 0);
         var p1 = edge(a, mx, my), p2 = edge(b, mx, my);
         out += '<path d="M' + p1[0] + " " + p1[1] + "Q" + mx + " " + my + " " + p2[0] + " " + p2[1] + '" class="fc-line ' + e.style + '"' + (e.arrow ? ' marker-end="url(#fc-arrow)"' : "") + "/>";
         if (e.label) { var parts = e.label.split(/\\n|<br\s*\/?>/), lw = Math.max.apply(null, parts.map(px)) + 10, lh = parts.length * 16 + 4;
@@ -520,9 +530,10 @@
         n.lines.forEach(function (t, j) { out += '<text x="' + (n.x + n.w / 2) + '" y="' + (n.y + 23 + j * 19) + '" class="fc-text">' + esc(t) + "</text>"; });
       });
       var pad = 14, room = Math.max(280, document.documentElement.clientWidth - 44);
+      if (horizontal) H += before + after; else W += before + after;
       if (horizontal && !forced && W + pad * 2 > room) return flowchart(source, dir === "RL" ? "BT" : "TD");
-      var drawing = svg(W + pad * 2, H + pad * 2, '<g transform="translate(' + pad + " " + pad + ')">' + out + labels + "</g>", "fc");
-      drawing.removeAttribute("aria-hidden"); drawing.setAttribute("role", "img"); drawing.setAttribute("aria-label", "架構圖：" + order.map(function (id) { return nodes[id].lines.join(" "); }).join("、"));
+      var drawing = svg(W + pad * 2, H + pad * 2, '<g transform="translate(' + (pad + (horizontal ? 0 : before)) + " " + (pad + (horizontal ? before : 0)) + ')">' + out + labels + "</g>", "fc");
+      drawing.removeAttribute("aria-hidden"); drawing.setAttribute("role", "img"); drawing.setAttribute("aria-label", "圖：" + order.map(function (id) { return nodes[id].lines.join(" "); }).join("、"));
       return h("figure", { class: "chart" }, W + pad * 2 > room ? h("p", { class: "more" }, "這張圖比畫面寬，可以左右捲動。") : null, h("div", { class: "scroll", tabindex: W + pad * 2 > room ? "0" : null }, drawing));
     } catch (error) { return fail(); }
   }
