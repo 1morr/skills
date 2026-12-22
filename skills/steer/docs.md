@@ -89,7 +89,7 @@ ticket: 003
 
 - `status`：`accepted` 或 `superseded`；被取代時加 `superseded-by: 0007`，舊檔留著。
 - `decided-by`：`you`（使用者定的）、`together`（討論後一起定的）、`agent`（你自己定的）。
-- `ratified: yes`：使用者追認了一個 `agent` 的決定之後加上。還沒有這一行的，就是等他追認的。
+- `ratified: yes`：使用者追認了一個 `agent` 的決定之後加上，可以一句話追認好幾個。還沒有這一行的，就是等他追認的；它不擋工作，但你每次交報告時要提，否則會一直掛在他的 dashboard 上。
 - `ticket`：只和某一張票有關時寫票號。
 - 只記之後有人會問「為什麼這樣做」的決定；隨手的實作細節不記。
 

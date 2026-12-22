@@ -1,8 +1,13 @@
-/* The dashboard's look. Black, white and grey; --need means "waiting on you" and nothing else; --bad means "cannot be read" and nothing else. */
+/* The dashboard's look. Black, white and grey; --need means "waiting on you" and nothing else; --bad means "cannot be read" and nothing else.
+   Changes are coloured the way editors do it: --add for added lines, --del for removed ones. The commit graph gives each branch line its own --lane colour. */
 :root { --sans: -apple-system, BlinkMacSystemFont, "PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --size: 14px; --small: 12.5px; --big: 17px;
-  --paper: #fff; --ink: #0d0d0f; --soft: #5e5e66; --line: #d9d9dd; --line-strong: #8c8c96; --wash: #f2f2f4; --need: #5b34ad; --need-bg: #efe9fa; --bad: #c4201c; }
-[data-theme="dark"] { --paper: #0f0f11; --ink: #f0f0f2; --soft: #a2a2ab; --line: #2b2b30; --line-strong: #6b6b75; --wash: #1a1a1e; --need: #c4a8ff; --need-bg: #231a38; --bad: #ff6f64; }
+  --paper: #fff; --ink: #0d0d0f; --soft: #5e5e66; --line: #d9d9dd; --line-strong: #8c8c96; --wash: #f2f2f4; --need: #5b34ad; --need-bg: #efe9fa; --bad: #c4201c;
+  --add: #1a7f37; --add-bg: #dafbe1; --del: #cf222e; --del-bg: #ffebe9;
+  --lane0: #0969da; --lane1: #bf3989; --lane2: #1a7f37; --lane3: #bc4c00; --lane4: #8250df; --lane5: #0e8a8a; --lane6: #9a6700; }
+[data-theme="dark"] { --paper: #0f0f11; --ink: #f0f0f2; --soft: #a2a2ab; --line: #2b2b30; --line-strong: #6b6b75; --wash: #1a1a1e; --need: #c4a8ff; --need-bg: #231a38; --bad: #ff6f64;
+  --add: #3fb950; --add-bg: #12261e; --del: #f85149; --del-bg: #2d1416;
+  --lane0: #58a6ff; --lane1: #f778ba; --lane2: #3fb950; --lane3: #f0883e; --lane4: #bc8cff; --lane5: #39c5cf; --lane6: #d29922; }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: var(--size)/1.55 var(--sans); }
@@ -60,8 +65,9 @@ a.tag:hover, .crumb a:hover, a.sha:hover, a.ref:hover { text-decoration-color: c
 
 .ratio-box { display: block; min-width: 0; }
 .ratio { display: flex; height: 8px; min-width: 6px; }
-.ratio .plus { background: var(--ink); }
-.ratio .minus { background: none; border: 1px solid var(--ink); border-left: 0; }
+.ratio .plus { background: var(--add); }
+.ratio .minus { background: var(--del); }
+.file-count b { font-weight: 600; } .file-count .plus { color: var(--add); } .file-count .minus { color: var(--del); }
 .files { border-top: 1px solid var(--line); }
 .file { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(60px, 22%); gap: 1em; align-items: center; width: 100%; text-align: left; padding: .45em 0; border-bottom: 1px solid var(--line); }
 button.file:hover { background: var(--wash); }
@@ -70,9 +76,9 @@ button.file:hover { background: var(--wash); }
 .file-diff { border-bottom: 1px solid var(--line); }
 .diff { font: 12px/1.5 var(--mono); overflow-x: auto; padding: .6em 0; }
 .diff span { display: block; white-space: pre; padding: 0 .6em; }
-.diff .plus { background: var(--wash); font-weight: 600; }
-.diff .minus { color: var(--soft); text-decoration: line-through; text-decoration-color: var(--line-strong); }
-.diff .hunk { color: var(--soft); margin-top: .5em; }
+.diff .plus { background: var(--add-bg); box-shadow: inset 3px 0 0 var(--add); }
+.diff .minus { background: var(--del-bg); box-shadow: inset 3px 0 0 var(--del); }
+.diff .hunk { color: var(--lane0); margin-top: .5em; } .diff .meta { color: var(--soft); }
 
 
 .legend { display: flex; flex-wrap: wrap; gap: .3em 1.2em; font-size: var(--small); color: var(--soft); align-items: center; }
@@ -185,8 +191,12 @@ td.bad { color: var(--bad); }
 a.g-row:hover { background: var(--wash); }
 .g-head { font-size: var(--small); color: var(--soft); font-weight: 600; border-bottom: 2px solid var(--ink); height: 28px; }
 .g-body { position: relative; } .g-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
-.gl { fill: none; stroke: var(--line-strong); stroke-width: 1.6; } .gl.main { stroke: var(--ink); stroke-width: 2; }
-.gn { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; } .gn.merge { fill: var(--paper); stroke: var(--ink); stroke-width: 2; } .gn.direct { fill: var(--need); }
+.gl { fill: none; stroke: var(--line-strong); stroke-width: 1.8; } .gl.main { stroke-width: 2.2; }
+.gl.lane0 { stroke: var(--lane0); } .gl.lane1 { stroke: var(--lane1); } .gl.lane2 { stroke: var(--lane2); } .gl.lane3 { stroke: var(--lane3); } .gl.lane4 { stroke: var(--lane4); } .gl.lane5 { stroke: var(--lane5); } .gl.lane6 { stroke: var(--lane6); }
+.gn { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; } .gn.merge { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.gn.lane0 { fill: var(--lane0); } .gn.lane1 { fill: var(--lane1); } .gn.lane2 { fill: var(--lane2); } .gn.lane3 { fill: var(--lane3); } .gn.lane4 { fill: var(--lane4); } .gn.lane5 { fill: var(--lane5); } .gn.lane6 { fill: var(--lane6); }
+.gn.merge.lane0 { stroke: var(--lane0); } .gn.merge.lane1 { stroke: var(--lane1); } .gn.merge.lane2 { stroke: var(--lane2); } .gn.merge.lane3 { stroke: var(--lane3); } .gn.merge.lane4 { stroke: var(--lane4); } .gn.merge.lane5 { stroke: var(--lane5); } .gn.merge.lane6 { stroke: var(--lane6); }
+.gn.merge { fill: var(--paper); } .gn.direct { fill: var(--need); stroke: var(--paper); }
 .g-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .g-ref { font-size: 11.5px; background: var(--ink); color: var(--paper); padding: 0 5px; margin-left: 8px; font-weight: 600; }
 .g-sha { font: var(--small) var(--mono); color: var(--soft); } .g-row time { font-size: var(--small); color: var(--soft); white-space: nowrap; }
 .chart { margin: 0 0 22px; } .fc { display: block; max-width: 100%; height: auto; min-width: min(100%, 560px); }
@@ -303,3 +313,8 @@ td.fold { padding: 0 0 0 4px; }
 /* what can be tried now: plain, because it never holds work up */
 .try-board { margin-top: 22px; } .try-board .c-no { width: 3.6em; } .try-board .c-text { max-width: 70ch; }
 .view-workflow .detail { max-width: none; } .view-workflow .md { max-width: 80ch; }
+
+/* a line that says what to do about it: this page is read-only, answers go to the conversation */
+.hint { display: block; font-size: var(--small); font-weight: 400; color: var(--soft); max-width: 70ch; margin-top: 4px; }
+caption .hint { margin: 2px 0 2px; } .next-box > .hint { margin-top: 6px; }
+.ratify-row .say { border-top: 0; padding-top: 0; margin: 8px 0 10px; } .ratify-row .hint { margin-top: 0; }

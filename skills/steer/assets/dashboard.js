@@ -171,7 +171,7 @@
       h("td", { class: "c-no" }, w.ref && ticket(p, w.ref) ? link("/p/" + p.key + "/t/" + w.ref, "ref", w.ref) : (w.ref || "")), h("td", { class: "c-text", html: w.html }))); }); });
     var pending = [];
     list.forEach(function (p) { var n = pendingDecisions(p).length; if (n) pending.push(link("/p/" + p.key + "/decisions", null, n + " 個決定等你追認")); });
-    return h("div", {}, rows.length ? h("table", { class: "board need-board" }, h("caption", {}, "等你決定 " + rows.length + " 件"), h("tbody", {}, rows))
+    return h("div", {}, rows.length ? h("table", { class: "board need-board" }, h("caption", {}, "等你決定 " + rows.length + " 件", h("span", { class: "hint" }, "這一頁只能看。在這個項目的對話裡回答大腦；都照它的建議時說「照建議」。")), h("tbody", {}, rows))
       : h("p", { class: "calm" }, "沒有事在等你決定。"), pending.length ? h("p", { class: "ratify" }, mark("need", 12), pending) : null);
   }
   // What happens next, with the sentence to say on one line under it.
@@ -179,7 +179,8 @@
     var s = sayOf(p);
     return h("section", { class: "next-box" }, h("h2", {}, "下一步"),
       p.next ? h("div", { class: "md", html: p.next }) : h("p", { class: "calm" }, "項目沒有寫下一步。"),
-      h("p", { class: "say" }, h("span", { class: "say-label" }, "可以直接說"), h("q", {}, s.text), copyButton(s.text)),
+      h("p", { class: "say" }, h("span", { class: "say-label" }, "下一句可以這樣說"), h("q", {}, s.text), copyButton(s.text)),
+      h("p", { class: "hint" }, "這是大腦上次停下時替你寫好的一句。貼到這個項目的對話裡就會接著做；想做別的，照自己的意思說就行。"),
       s.guessed ? h("p", { class: "guess" }, mark("warn", 12), "項目沒有寫這一句，是從現況推算的") : null);
   }
   function pictures(t) { var m = (t.evidence || "").match(/<img\b/g); return m ? m.length : 0; }
@@ -295,11 +296,11 @@
     var cols = 1; nodes.forEach(function (x) { cols = Math.max(cols, x[0] + 1); }); segs.forEach(function (s) { cols = Math.max(cols, s[0] + 1, s[2] + 1); });
     var width = X0 + LW * cols, X = function (i) { return X0 + i * LW; }, Y = function (r) { return r * RH + RH / 2; }, out = "";
     segs.forEach(function (s) {
-      var cls = "gl" + (s[4] === 0 ? " main" : ""), mid = (Y(s[1]) + Y(s[3])) / 2;
+      var cls = "gl lane" + (s[4] % 7) + (s[4] === 0 ? " main" : ""), mid = (Y(s[1]) + Y(s[3])) / 2;
       out += s[0] === s[2] ? '<path d="M' + X(s[0]) + " " + Y(s[1]) + "L" + X(s[2]) + " " + Y(s[3]) + '" class="' + cls + '"/>'
         : '<path d="M' + X(s[0]) + " " + Y(s[1]) + "C" + X(s[0]) + " " + mid + " " + X(s[2]) + " " + mid + " " + X(s[2]) + " " + Y(s[3]) + '" class="' + cls + '"/>';
     });
-    nodes.forEach(function (x) { var merge = x[2].parents.length > 1; out += '<circle cx="' + X(x[0]) + '" cy="' + Y(x[1]) + '" r="' + (merge ? 4.5 : 3.5) + '" class="gn' + (merge ? " merge" : "") + (x[2].direct ? " direct" : "") + '"/>'; });
+    nodes.forEach(function (x) { var merge = x[2].parents.length > 1; out += '<circle cx="' + X(x[0]) + '" cy="' + Y(x[1]) + '" r="' + (merge ? 4.5 : 3.5) + '" class="gn lane' + (x[0] % 7) + (merge ? " merge" : "") + (x[2].direct ? " direct" : "") + '"/>'; });
     var list = h("div", { class: "graph", style: "--gw:" + width + "px" }, h("div", { class: "g-row g-head" }, h("span", {}, "改了什麼"), h("span", {}, "屬於"), h("span", {}, "編號"), h("span", {}, "時間")),
       h("div", { class: "g-body" }, svg(width, RH * rows.length, out, "g-lines"), rows.map(function (c) {
         return link("/p/" + p.key + "/c/" + c.sha.slice(0, 12), "g-row", h("span", { class: "g-subject" }, c.subject, c.refs.map(function (r) { return h("span", { class: "g-ref" }, r); })),
@@ -361,7 +362,7 @@
       names = Object.keys(files).sort(function (a, b) { return (files[b].add + files[b].del) - (files[a].add + files[a].del); });
       names.forEach(function (n) { total = Math.max(total, files[n].add + files[n].del); });
       box.textContent = "";
-      add(box, names.slice(0, 10).map(function (n) { return h("div", { class: "file" }, h("span", { class: "file-path" }, n), h("span", { class: "file-count" }, "+" + files[n].add + " −" + files[n].del), h("span", { class: "ratio-box" }, ratio(files[n].add, files[n].del, total))); }));
+      add(box, names.slice(0, 10).map(function (n) { return h("div", { class: "file" }, h("span", { class: "file-path" }, n), h("span", { class: "file-count" }, h("b", { class: "plus" }, "+" + files[n].add), " ", h("b", { class: "minus" }, "−" + files[n].del)), h("span", { class: "ratio-box" }, ratio(files[n].add, files[n].del, total))); }));
       if (!names.length) add(box, h("p", { class: "missing" }, "只改了文件或工具自動產生的檔"));
       if (names.length > 10 || noisy) add(box, h("p", { class: "more" }, "另外 " + (Math.max(0, names.length - 10) + noisy) + " 個檔（文件和工具自動產生的），點上面的 commit 看"));
     });
@@ -375,7 +376,7 @@
   function diffView(file) {
     var pre = h("pre", { class: "diff" });
     (file.patch || "").split("\n").forEach(function (line) {
-      var cls = line.indexOf("@@") === 0 ? "hunk" : line[0] === "+" ? "plus" : line[0] === "-" ? "minus" : "";
+      var cls = line.indexOf("@@") === 0 ? "hunk" : /^(\+\+\+ |--- |diff |index )/.test(line) ? "meta" : line[0] === "+" ? "plus" : line[0] === "-" ? "minus" : "";
       pre.appendChild(h("span", { class: cls }, line + "\n"));
     });
     return pre;
@@ -396,7 +397,7 @@
             var open = body.hasAttribute("hidden");
             if (open) { body.removeAttribute("hidden"); if (!body.firstChild) body.appendChild(f.binary ? h("p", { class: "missing" }, "這個檔不是文字，沒有可以逐行比較的差異") : diffView(f)); } else body.setAttribute("hidden", "");
             head.setAttribute("aria-expanded", String(open));
-          } } }, h("span", { class: "file-path" }, mark("chev", 12), f.path), h("span", { class: "file-count" }, f.binary ? (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.path) ? "圖片" : "不是文字檔") : "+" + f.add + " −" + f.del), h("span", { class: "ratio-box" }, f.binary ? null : ratio(f.add, f.del, Math.max(total, f.add + f.del))));
+          } } }, h("span", { class: "file-path" }, mark("chev", 12), f.path), h("span", { class: "file-count" }, f.binary ? (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.path) ? "圖片" : "不是文字檔") : [h("b", { class: "plus" }, "+" + f.add), " ", h("b", { class: "minus" }, "−" + f.del)]), h("span", { class: "ratio-box" }, f.binary ? null : ratio(f.add, f.del, Math.max(total, f.add + f.del))));
           return [head, body];
         })) : h("p", { class: "missing" }, "這個 commit 沒有改任何檔")]);
     });
@@ -407,7 +408,11 @@
     var rest = live.filter(function (d) { return pending.indexOf(d) === -1; }), groups = {};
     rest.forEach(function (d) { var k = d.ticket || ""; (groups[k] = groups[k] || []).push(d); });
     if (!p.decisions.length) return h("p", { class: "missing" }, "還沒有記下任何決定。");
-    return h("article", { class: "detail" }, pending.length ? row([mark("need", 12), " 等你追認：agent 自己定的 " + pending.length + " 個決定"], folded(pending.map(function (d) { return decisionItem(d, true); }), "等你追認的決定"), "ratify-row") : null,
+    var ask = pending.length > 6 ? "這 " + pending.length + " 個決定都追認" : "追認 " + pending.map(function (d) { return d.number; }).join("、");
+    return h("article", { class: "detail" }, pending.length ? row([mark("need", 12), " 等你追認：agent 自己定的 " + pending.length + " 個決定"], [
+        h("p", { class: "hint" }, "這些是大腦為了不打斷你，自己先定下來的事，不擋工作。看過同意的話在對話裡說一句，它就會記成已追認；想改哪一個也直接說。"),
+        h("p", { class: "say" }, h("span", { class: "say-label" }, "可以這樣說"), h("q", {}, ask), copyButton(ask)),
+        folded(pending.map(function (d) { return decisionItem(d, true); }), "等你追認的決定")], "ratify-row") : null,
       Object.keys(groups).sort().map(function (k) {
         var t = k && ticket(p, k), list = groups[k], body = list.map(decisionItem);
         return row(k ? "票 " + k + (t ? "　" + t.title : "") : "整個項目", folded(body, "決定"));
