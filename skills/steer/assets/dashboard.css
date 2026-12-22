@@ -3,10 +3,10 @@
 :root { --sans: -apple-system, BlinkMacSystemFont, "PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --size: 14px; --small: 12.5px; --big: 17px;
   --paper: #fff; --ink: #0d0d0f; --soft: #5e5e66; --line: #d9d9dd; --line-strong: #8c8c96; --wash: #f2f2f4; --need: #5b34ad; --need-bg: #efe9fa; --bad: #c4201c;
-  --add: #1a7f37; --add-bg: #dafbe1; --del: #cf222e; --del-bg: #ffebe9;
+  --add: #1a7f37; --add-bg: #dafbe1; --add-strong: #9be9a8; --del: #cf222e; --del-bg: #ffebe9; --del-strong: #ffb3ad;
   --lane0: #0969da; --lane1: #bf3989; --lane2: #1a7f37; --lane3: #bc4c00; --lane4: #8250df; --lane5: #0e8a8a; --lane6: #9a6700; }
 [data-theme="dark"] { --paper: #0f0f11; --ink: #f0f0f2; --soft: #a2a2ab; --line: #2b2b30; --line-strong: #6b6b75; --wash: #1a1a1e; --need: #c4a8ff; --need-bg: #231a38; --bad: #ff6f64;
-  --add: #3fb950; --add-bg: #12261e; --del: #f85149; --del-bg: #2d1416;
+  --add: #3fb950; --add-bg: #12261e; --add-strong: #1f6f37; --del: #f85149; --del-bg: #2d1416; --del-strong: #8c2a2a;
   --lane0: #58a6ff; --lane1: #f778ba; --lane2: #3fb950; --lane3: #f0883e; --lane4: #bc8cff; --lane5: #39c5cf; --lane6: #d29922; }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -79,6 +79,7 @@ button.file:hover { background: var(--wash); }
 .diff .plus { background: var(--add-bg); box-shadow: inset 3px 0 0 var(--add); }
 .diff .minus { background: var(--del-bg); box-shadow: inset 3px 0 0 var(--del); }
 .diff .hunk { color: var(--lane0); margin-top: .5em; } .diff .meta { color: var(--soft); }
+.diff .chg { font-weight: inherit; border-radius: 2px; } .diff .plus .chg { background: var(--add-strong); } .diff .minus .chg { background: var(--del-strong); }
 
 
 .legend { display: flex; flex-wrap: wrap; gap: .3em 1.2em; font-size: var(--small); color: var(--soft); align-items: center; }

@@ -302,10 +302,27 @@ class DirectCommitTests(Base):
         repo.commit("chore: acknowledge direct commits", "-m", "Reconciled: %s" % seen[:9])
         self.assertEqual(self.subjects(), ["feat: vibe two"])
 
-    def test_without_any_watermark_every_code_commit_is_listed(self):
+    def test_history_up_to_the_commit_that_set_the_project_up_is_not_listed(self):
+        repo = self.repo
+        for name in ("docs/STATUS.md", "docs/ROADMAP.md", "docs/tickets/002-sign-in.md"):
+            os.remove(os.path.join(repo.root, name))  # this project has no plan yet
+        repo.write("old.py", "1\n")
+        repo.commit("feat: written before any ticket existed")
+        self.assertEqual(self.subjects(), ["feat: written before any ticket existed"], "no plan yet: nothing to measure from")
+        repo.write("docs/STATUS.md", "# Status\n\n## Next\nx\n\n## Waiting on you\n- none\n\n## Unverified\n- none\n")
+        repo.write("scripts/docs_check.py", "# the checker, copied in\n")
+        repo.write(".gitignore", "node_modules\n")
+        repo.commit("docs: initialize project plan")
+        self.assertEqual(self.subjects(), [], "the setup commit and what came before it need no ticket")
+        repo.write("a.py", "1\n")
+        repo.commit("feat: vibe after setup")
+        self.assertEqual(self.subjects(), ["feat: vibe after setup"])
+
+    def test_after_setup_every_code_commit_is_listed_until_a_watermark(self):
+        self.repo.commit("docs: plan")
         self.repo.write("a.py", "1\n")
-        self.repo.commit("feat: before anything")
-        self.assertEqual(self.subjects(), ["feat: before anything"])
+        self.repo.commit("feat: no ticket")
+        self.assertEqual(self.subjects(), ["feat: no ticket"])
 
 
 class CommandLineTests(Base):
@@ -330,6 +347,7 @@ class CommandLineTests(Base):
         self.assertEqual(self.run_main("--strict")[0], 1)
 
     def test_direct_prints_one_line_per_commit(self):
+        self.repo.commit("docs: plan")
         self.repo.write("a.py", "1\n")
         self.repo.commit("feat: vibe one")
         code, out = self.run_main("--direct")

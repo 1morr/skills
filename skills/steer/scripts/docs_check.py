@@ -305,7 +305,11 @@ def is_doc_path(path):
 
 
 def direct_commits(root):
-    """Main-line commits nobody has accounted for, oldest first."""
+    """Main-line commits nobody has accounted for, oldest first.
+
+    Looks back as far as the latest Reconciled: watermark, or the commit that
+    first added docs/STATUS.md, whichever comes first.
+    """
     history = History(root)
     mainline = history.mainline()
     stop = None
@@ -317,9 +321,12 @@ def direct_commits(root):
             if stop is None or stop not in [row["sha"] for row in mainline]:
                 stop = commit["sha"]
             break
+    # The commit that first added docs/STATUS.md is where tickets began; nothing at or before it could have had one.
+    born = (git(root, "log", "--first-parent", "--diff-filter=A", "--format=%H", "--", "docs/STATUS.md") or "").split()
+    start = born[-1] if born else None
     out = []
     for commit in mainline:
-        if commit["sha"] == stop:
+        if commit["sha"] in (stop, start):
             break
         trailers = commit["trailers"]
         if "ticket" in trailers or "evidence" in trailers or "reconciled" in trailers:

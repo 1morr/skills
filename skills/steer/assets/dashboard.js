@@ -373,12 +373,54 @@
     if (!S.commits[id]) S.commits[id] = fetch("/api/commit/" + encodeURIComponent(p.key) + "/" + sha).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
     return S.commits[id];
   }
+  // Inside a changed line, the words that actually changed get a stronger tint, the way editors show it.
+  function pieces(text) { return text.match(/\s+|[A-Za-z0-9_]+|[^\sA-Za-z0-9_]/g) || []; }
+  function wordDiff(before, after) {
+    var x = pieces(before), y = pieces(after), n = x.length, m = y.length, pre = 0, suf = 0, i, j;
+    while (pre < n && pre < m && x[pre] === y[pre]) pre++;
+    while (suf < n - pre && suf < m - pre && x[n - 1 - suf] === y[m - 1 - suf]) suf++;
+    var A = x.slice(pre, n - suf), B = y.slice(pre, m - suf), fa = [], fb = [], t = [];
+    if (A.length * B.length > 60000) return null;
+    for (i = 0; i <= A.length; i++) { t[i] = [0]; for (j = 1; j <= B.length; j++) t[i][j] = !i ? 0 : A[i - 1] === B[j - 1] ? t[i - 1][j - 1] + 1 : Math.max(t[i - 1][j], t[i][j - 1]); }
+    for (i = A.length, j = B.length; i > 0 || j > 0;) {
+      if (i > 0 && j > 0 && A[i - 1] === B[j - 1]) { i--; j--; }
+      else if (j > 0 && (!i || t[i][j - 1] >= t[i - 1][j])) fb[--j] = true;
+      else fa[--i] = true;
+    }
+    var kept = function (list, flags) { return list.filter(function (w, k) { return !flags[k] && /\S/.test(w); }).length; }, solid = function (list) { return list.filter(function (w) { return /\S/.test(w); }).length; };
+    var same = solid(x.slice(0, pre)) + solid(x.slice(n - suf)) + kept(A, fa);
+    if (same < 0.3 * Math.max(solid(x), solid(y))) return null;   // nearly everything changed: the tint on the whole line already says so
+    var flags = function (list, mid, total) { return list.map(function (_w, k) { return k >= pre && k < total - suf && !!mid[k - pre]; }); };
+    return [{ words: x, changed: flags(x, fa, n) }, { words: y, changed: flags(y, fb, m) }, same / Math.max(1, solid(x), solid(y))];
+  }
+  function diffLine(cls, line, marks) {
+    var el = h("span", { class: cls });
+    if (!marks) { el.textContent = line + "\n"; return el; }
+    el.appendChild(document.createTextNode(line[0]));
+    var run = "", on = false, flush = function () { if (run) el.appendChild(on ? h("b", { class: "chg" }, run) : document.createTextNode(run)); run = ""; };
+    marks.words.forEach(function (w, k) { var c = marks.changed[k] && /\S/.test(w) || (on && marks.changed[k]); if (c !== on) { flush(); on = c; } run += w; });
+    flush(); el.appendChild(document.createTextNode("\n"));
+    return el;
+  }
   function diffView(file) {
-    var pre = h("pre", { class: "diff" });
-    (file.patch || "").split("\n").forEach(function (line) {
-      var cls = line.indexOf("@@") === 0 ? "hunk" : /^(\+\+\+ |--- |diff |index )/.test(line) ? "meta" : line[0] === "+" ? "plus" : line[0] === "-" ? "minus" : "";
-      pre.appendChild(h("span", { class: cls }, line + "\n"));
-    });
+    var pre = h("pre", { class: "diff" }), lines = (file.patch || "").split("\n"), kind = function (line) {
+      return line.indexOf("@@") === 0 ? "hunk" : /^(\+\+\+ |--- |diff |index )/.test(line) ? "meta" : line[0] === "+" ? "plus" : line[0] === "-" ? "minus" : "";
+    };
+    for (var i = 0; i < lines.length;) {
+      if (kind(lines[i]) !== "minus") { pre.appendChild(diffLine(kind(lines[i]), lines[i])); i++; continue; }
+      var gone = [], came = [];
+      while (i < lines.length && kind(lines[i]) === "minus") gone.push(lines[i++]);
+      while (i < lines.length && kind(lines[i]) === "plus") came.push(lines[i++]);
+      // Same number of lines out and in: pair them in order. Otherwise pair each line with the one it resembles most.
+      var left = [], right = [], found = [];
+      if (gone.length === came.length) gone.forEach(function (g, k) { var d = wordDiff(g.slice(1), came[k].slice(1)); if (d) { left[k] = d[0]; right[k] = d[1]; } });
+      else if (gone.length * came.length <= 400) {
+        gone.forEach(function (g, a) { came.forEach(function (c, b) { var d = wordDiff(g.slice(1), c.slice(1)); if (d && d[2] >= 0.4) found.push([d[2], a, b, d]); }); });
+        found.sort(function (p, q) { return q[0] - p[0]; }).forEach(function (f) { if (!left[f[1]] && !right[f[2]]) { left[f[1]] = f[3][0]; right[f[2]] = f[3][1]; } });
+      }
+      gone.forEach(function (g, k) { pre.appendChild(diffLine("minus", g, left[k])); });
+      came.forEach(function (c, k) { pre.appendChild(diffLine("plus", c, right[k])); });
+    }
     return pre;
   }
   function commitPage(p, c, sha) {
