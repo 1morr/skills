@@ -84,7 +84,8 @@ def inline(text, link=None):
         label, target = match.group(1), html.unescape(match.group(2))
         url = safe_url(target) or (link(target) if link else None)
         if url and IMAGE.search(target.split("#")[0].split("?")[0]):
-            return '<figure><img alt="%s" src="%s" loading="lazy"><figcaption>%s</figcaption></figure>' % (label, esc(url), label)
+            return ('<figure><a href="%s" target="_blank" rel="noopener"><img alt="%s" src="%s" loading="lazy"></a>'
+                    '<figcaption>%s</figcaption></figure>') % (esc(url), label, esc(url), label)
         if url and safe_url(target):
             return '<a href="%s" rel="noopener noreferrer" target="_blank">%s</a>' % (esc(url), label)
         if url:
@@ -525,7 +526,7 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["favicon.ico"]:
                 return self.send(204, b"", "image/x-icon")
             if parts == ["api", "ping"]:
-                return self.send(200, json.dumps({"app": APP, "pid": os.getpid(), "source": SOURCE_HASH}))
+                return self.send(200, json.dumps({"app": APP, "pid": os.getpid(), "source": SOURCE_HASH, "repos": list(State.extra)}))
             if parts == ["api", "state"]:
                 body = json.dumps(all_state(), ensure_ascii=False)
                 tag = '"%s"' % hashlib.sha1(re.sub(r'"now": \d+', "", body).encode("utf-8")).hexdigest()[:16]
@@ -608,6 +609,7 @@ def cmd_ensure(port, repos):
     repos = [repo_root(r) or os.path.realpath(r) for r in repos] or ([repo_root(os.getcwd())] if repo_root(os.getcwd()) else [])
     info = ping(port)
     if info and info.get("app") == APP and info.get("source") != SOURCE_HASH:
+        repos = repos + [r for r in info.get("repos", []) if r not in repos and os.path.isdir(r)]  # keep what it was showing
         try:  # an older copy is running: replace it, but only kill a process that really is this script serving
             pid = int(info["pid"])
             command = subprocess.run(["ps", "-p", str(pid), "-o", "command="], stdout=subprocess.PIPE,

@@ -45,9 +45,14 @@
     else if (kind === "warn") inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="line dash"/>';
     else if (kind === "bad") inner = '<path d="M3 3L' + (s - 3) + ' ' + (s - 3) + 'M' + (s - 3) + ' 3L3 ' + (s - 3) + '" class="line"/>';
     else if (kind === "copy") inner = '<rect x="4.5" y="4.5" width="7" height="8" class="line"/><path d="M2.5 9.5V1.5H9" class="line"/>';
+    else if (kind === "chev") inner = '<path d="M' + (c - 2) + ' ' + (c - 4) + 'l4 4-4 4" class="line"/>';
     else if (kind === "new") inner = '<rect x="3" y="3" width="' + (s - 6) + '" height="' + (s - 6) + '" class="fill"/>';
     else inner = '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" class="line"/>';
     return svg(s, s, inner, "mark mark-" + kind);
+  }
+  function titled(text) {
+    var parts = String(text).split("`");
+    return parts.map(function (part, i) { return i % 2 ? h("code", {}, part) : part; });
   }
   function hasError(x) { return (x.findings || []).some(function (f) { return f.level === "error"; }); }
   function ticketKind(t) { return hasError(t) ? "bad" : t.waiting ? "need" : t.blocked ? "blocked" : STAGE_NAME[t.status] ? t.status : "bad"; }
@@ -139,6 +144,9 @@
     var now = snapshot(data), previous = S.data ? snapshot(S.data) : null;
     if (!S.seen) { S.seen = loadSeen() || now; if (!loadSeen()) saveSeen(now); }
     if (previous) diff(previous, now).forEach(function (c) { if (c.ref) S.fresh[c.p + ":" + c.ref] = true; });
+    var count = {};
+    data.projects.forEach(function (p) { count[p.name] = (count[p.name] || 0) + 1; });
+    data.projects.forEach(function (p) { if (count[p.name] > 1) p.name = p.name + "（" + p.path.split("/").pop() + "）"; });
     S.data = data;
     S.changes = diff(S.seen, now);
     S.changes.forEach(function (c) { if (c.ref) S.fresh[c.p + ":" + c.ref] = true; });
@@ -177,7 +185,7 @@
     if ((t.status === "doing" || t.status === "review") && t.last) note.push(h("span", {}, "最後動靜 " + ago(t.last)));
     if (t.afterFact) note.push(h("span", {}, "事後補記"));
     return h("tr", { class: "t-row s-" + t.status + (t.waiting ? " need" : "") + (S.fresh[p.key + ":" + t.number] ? " fresh-row" : "") },
-      h("td", { class: "c-no" }, t.number), h("th", { scope: "row", class: "c-title" }, link("/p/" + p.key + "/t/" + t.number, null, t.title)),
+      h("td", { class: "c-no" }, t.number), h("th", { scope: "row", class: "c-title" }, link("/p/" + p.key + "/t/" + t.number, null, titled(t.title))),
       STAGES.map(function (s, i) { return h("td", { class: "c-stage" + (at > -1 && i < at ? " past" : "") }, i === at || (at === -1 && i === 0) ? h("span", { title: stateWord(t) }, mark(ticketKind(t), 14)) : null); }),
       h("td", { class: "c-note" }, note, freshTag(p, t.number), findings(t.findings)));
   }
@@ -223,7 +231,7 @@
     if (!general.length && !p.unread.length) return null;
     return h("section", { class: "problems" }, h("h2", {}, "要補或讀不懂的地方"),
       general.length ? h("ul", { class: "flags" }, general.map(function (f) { var bad = f.level === "error"; return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), h("span", { class: "path" }, f.path), bad ? "格式讀不懂：" + problem(f) : (FLAG[f.code] || f.message)); })) : null,
-      p.unread.map(function (u) { return h("details", { class: "unread" }, h("summary", {}, mark("bad", 12), h("span", { class: "path" }, u.path), "檔名不合格式，讀不懂；點開看原文"), raw(u.text)); }));
+      p.unread.map(function (u) { return h("details", { class: "unread" }, h("summary", {}, mark("chev", 12), mark("bad", 12), h("span", { class: "path" }, u.path), "檔名不合格式，讀不懂；點開看原文"), raw(u.text)); }));
   }
 
   // ---------- commit graph: one drawing for the whole list, each branch its own line
@@ -278,11 +286,15 @@
     var w = total ? Math.max(4, Math.round(100 * (addN + delN) / total)) : 100;
     return h("span", { class: "ratio", title: "加 " + addN + " 行，減 " + delN + " 行", style: "width:" + w + "%" }, h("i", { class: "plus", style: "flex:" + (addN || 0.0001) }), h("i", { class: "minus", style: "flex:" + (delN || 0.0001) }));
   }
-  function decisionItem(d) {
+  function decisionItem(d, quiet) {
     var pending = d.by === "agent" && !d.ratified && d.status === "accepted";
-    return h("details", { class: "decision" + (pending ? " need" : "") }, h("summary", {}, h("span", { class: "num" }, d.number), h("span", { class: "d-title" }, d.title),
-      h("span", { class: "who" }, hasError(d) ? [mark("bad", 10), "格式讀不懂"] : pending ? [mark("need", 10), "agent 定的，等你追認"] : (WHO[d.by] || "") + (d.by === "agent" && d.ratified ? "，你追認了" : ""))),
+    return h("details", { class: "decision" + (pending ? " pending" : "") }, h("summary", {}, mark("chev", 12), h("span", { class: "num" }, d.number), h("span", { class: "d-title" }, titled(d.title)),
+      h("span", { class: "who" }, hasError(d) ? [mark("bad", 10), "格式讀不懂"] : pending ? [mark("need", 10), quiet === true ? "" : "agent 定的，等你追認"] : (WHO[d.by] || "") + (d.by === "agent" && d.ratified ? "，你追認了" : ""))),
       findings(d.findings), d.raw ? raw(d.raw) : h("div", { class: "md", html: d.html }));
+  }
+  function folded(items, label) {
+    if (items.length <= 10) return items;
+    return [items.slice(0, 10), h("details", { class: "fold-list" }, h("summary", {}, mark("chev", 12), "其餘 " + (items.length - 10) + " 個" + label), items.slice(10))];
   }
   function ticketPage(p, t) {
     if (!t) return h("p", { class: "missing" }, "找不到這張票");
@@ -291,7 +303,7 @@
     var waiting = p.waiting.filter(function (w) { return w.ref === t.number; });
     return h("article", { class: "detail ticket" },
       h("header", { class: "detail-head" }, h("p", { class: "crumb" }, link("/p/" + p.key, null, p.name), " / 票 " + t.number),
-        h("h1", {}, t.title), h("p", { class: "state" + (t.waiting ? " need" : "") }, mark(ticketKind(t), 14), stateWord(t), t.branch ? h("span", { class: "tag" }, "分支 " + t.branch) : null, freshTag(p, t.number)), findings(t.findings)),
+        h("h1", {}, titled(t.title)), h("p", { class: "state" + (t.waiting ? " need" : "") }, mark(ticketKind(t), 14), stateWord(t), t.branch ? h("span", { class: "tag" }, "分支 " + t.branch) : null, freshTag(p, t.number)), findings(t.findings)),
       t.raw ? row("原文", raw(t.raw), "bad") : null,
       waiting.length ? row("等你決定", waiting.map(function (w) { return h("p", { html: w.html }); }), "need") : null,
       row("你的原話", t.request ? h("div", { class: "md quote", html: t.request }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
@@ -303,7 +315,7 @@
       row("驗收的證據", t.evidence ? h("div", { class: "md evidence", html: t.evidence }) : h("p", { class: "missing" }, mark("warn", 12), t.status === "done" ? "完成了但沒有留證據" : "做完才會有")),
       t.reviewed ? row("獨立審查", h("p", {}, t.reviewed === "no" ? [mark("warn", 12), " 沒有經過獨立審查"] : ["核准的版本：", commitOf(p, t.reviewed) ? link("/p/" + p.key + "/c/" + t.reviewed.slice(0, 12), "sha", t.reviewed.slice(0, 7)) : t.reviewed.slice(0, 7)])) : null,
       t.more.map(function (m) { return row(m.name, h("div", { class: "md", html: m.html })); }),
-      decisions.length ? row("相關的決定", decisions.map(decisionItem)) : null);
+      decisions.length ? row("相關的決定", decisions.map(function (d) { return decisionItem(d); })) : null);
   }
   // What a ticket really changed: its merge compared with the main line, else its branch commits added up.
   function changedFiles(p, commits) {
@@ -347,9 +359,9 @@
           var body = h("div", { class: "file-diff", hidden: "" });
           var head = h("button", { class: "file", type: "button", "aria-expanded": "false", on: { click: function () {
             var open = body.hasAttribute("hidden");
-            if (open) { body.removeAttribute("hidden"); if (!body.firstChild) body.appendChild(f.binary ? h("p", { class: "missing" }, "二進位檔，沒有文字差異") : diffView(f)); } else body.setAttribute("hidden", "");
+            if (open) { body.removeAttribute("hidden"); if (!body.firstChild) body.appendChild(f.binary ? h("p", { class: "missing" }, "這個檔不是文字，沒有可以逐行比較的差異") : diffView(f)); } else body.setAttribute("hidden", "");
             head.setAttribute("aria-expanded", String(open));
-          } } }, h("span", { class: "file-path" }, f.path), h("span", { class: "file-count" }, f.binary ? "二進位" : "+" + f.add + " −" + f.del), h("span", { class: "ratio-box" }, f.binary ? null : ratio(f.add, f.del, Math.max(total, f.add + f.del))));
+          } } }, h("span", { class: "file-path" }, mark("chev", 12), f.path), h("span", { class: "file-count" }, f.binary ? (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.path) ? "圖片" : "不是文字檔") : "+" + f.add + " −" + f.del), h("span", { class: "ratio-box" }, f.binary ? null : ratio(f.add, f.del, Math.max(total, f.add + f.del))));
           return [head, body];
         })) : h("p", { class: "missing" }, "這個 commit 沒有改任何檔")]);
     });
@@ -360,16 +372,16 @@
     var rest = live.filter(function (d) { return pending.indexOf(d) === -1; }), groups = {};
     rest.forEach(function (d) { var k = d.ticket || ""; (groups[k] = groups[k] || []).push(d); });
     if (!p.decisions.length) return h("p", { class: "missing" }, "還沒有記下任何決定。");
-    return h("article", { class: "detail" }, pending.length ? row("等你追認", pending.map(decisionItem), "need") : null,
+    return h("article", { class: "detail" }, pending.length ? row([mark("need", 12), " 等你追認：agent 自己定的 " + pending.length + " 個決定"], folded(pending.map(function (d) { return decisionItem(d, true); }), "等你追認的決定"), "ratify-row") : null,
       Object.keys(groups).sort().map(function (k) {
         var t = k && ticket(p, k), list = groups[k], body = list.map(decisionItem);
-        return row(k ? "票 " + k + (t ? "　" + t.title : "") : "整個項目", list.length > 6 ? h("details", { class: "fold-list" }, h("summary", {}, list.length + " 個決定"), body) : body);
+        return row(k ? "票 " + k + (t ? "　" + t.title : "") : "整個項目", folded(body, "決定"));
       }), p.decisions.length !== live.length ? h("p", { class: "more" }, "被取代的 " + (p.decisions.length - live.length) + " 個決定已隱藏。") : null);
   }
   function docPage(htmlText, empty) { return h("article", { class: "detail" }, htmlText ? h("div", { class: "md", html: htmlText }) : h("p", { class: "missing" }, empty)); }
   function retrosPage(p) {
     if (!p.retros.length) return h("p", { class: "missing" }, "還沒有做過回顧。");
-    return h("article", { class: "detail" }, p.retros.map(function (r, i) { return h("details", { class: "decision", open: i === 0 ? "" : null }, h("summary", {}, h("span", { class: "num" }, r.date || "日期讀不懂"), h("span", { class: "d-title" }, r.title)), h("div", { class: "md", html: r.html })); }));
+    return h("article", { class: "detail" }, p.retros.map(function (r, i) { return h("details", { class: "decision", open: i === 0 ? "" : null }, h("summary", {}, mark("chev", 12), h("span", { class: "num" }, r.date || "日期讀不懂"), h("span", { class: "d-title" }, titled(r.title))), h("div", { class: "md", html: r.html })); }));
   }
   function architecturePage(p) {
     if (!p.architecture) return h("p", { class: "missing" }, mark("warn", 12), "這個項目沒有架構檔（docs/ARCHITECTURE.md）。");
@@ -378,7 +390,7 @@
   }
 
   // ---------- a small flowchart drawer for the subset of Mermaid these docs use
-  function flowchart(source) {
+  function flowchart(source, forced) {
     var fail = function () { return h("figure", { class: "chart" }, h("p", { class: "missing bad" }, mark("bad", 12), "這張圖的寫法畫不出來，照原文顯示"), raw(source)); };
     try {
       var text = "", open = false, k, first, dir, nodes = {}, order = [], edges = [];
@@ -386,7 +398,7 @@
       var lines = text.split("\n").map(function (l) { return l.replace(/%%.*$/, "").trim(); }).filter(Boolean);
       first = /^(flowchart|graph)\s*(LR|RL|TD|TB|BT)?/i.exec(lines[0] || "");
       if (!first) return fail();
-      dir = (first[2] || "TD").toUpperCase();
+      dir = forced || (first[2] || "TD").toUpperCase();
       var NODE = /^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*(\[\[|\[\(|\(\[|\(\(|\[|\(|\{|>)?/;
       var CLOSE = { "[[": "]]", "[(": ")]", "([": "])", "((": "))", "[": "]", "(": ")", "{": "}", ">": "]" };
       var readNode = function (str) {
@@ -441,15 +453,17 @@
       layers.forEach(function (layer) { var shift = (extent - layer.cross) / 2; layer.forEach(function (id) { if (horizontal) nodes[id].y += shift; else nodes[id].x += shift; }); });
       if (dir === "RL" || dir === "BT") order.forEach(function (id) { var n = nodes[id]; if (horizontal) n.x = pos - gapMain - n.x - n.w; else n.y = pos - gapMain - n.y - n.h; });
       var W = (horizontal ? pos - gapMain : extent) + 2, H = (horizontal ? extent : pos - gapMain) + 2, out = '<defs><marker id="fc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fc-head"/></marker></defs>';
-      var edge = function (n, tx, ty) { var cx = n.x + n.w / 2, cy = n.y + n.h / 2, dx = tx - cx, dy = ty - cy, s = Math.min(dx ? (n.w / 2) / Math.abs(dx) : 1e9, dy ? (n.h / 2) / Math.abs(dy) : 1e9); return [cx + dx * s, cy + dy * s]; };
+      var labels = "", edge = function (n, tx, ty) { var cx = n.x + n.w / 2, cy = n.y + n.h / 2, dx = tx - cx, dy = ty - cy, s = Math.min(dx ? (n.w / 2) / Math.abs(dx) : 1e9, dy ? (n.h / 2) / Math.abs(dy) : 1e9); return [cx + dx * s, cy + dy * s]; };
       edges.forEach(function (e, i) {
         var a = nodes[e.a], b = nodes[e.b]; if (a === b) return;
-        var twin = edges.some(function (o) { return o !== e && o.a === e.b && o.b === e.a; }), bend = e.back ? 40 : twin ? -30 : 0, mx = (a.x + a.w / 2 + b.x + b.w / 2) / 2 + (horizontal ? 0 : bend), my = (a.y + a.h / 2 + b.y + b.h / 2) / 2 + (horizontal ? bend : 0);
+        var twin = edges.some(function (o) { return o !== e && o.a === e.b && o.b === e.a; }), words = e.label ? e.label.split(/\\n|<br\s*\/?>/) : [];
+        var span = !words.length ? 28 : horizontal ? words.length * 16 + 16 : Math.max.apply(null, words.map(px)) + 22, bend = e.back ? span : twin ? -span : 0, mx = (a.x + a.w / 2 + b.x + b.w / 2) / 2 + (horizontal ? 0 : bend), my = (a.y + a.h / 2 + b.y + b.h / 2) / 2 + (horizontal ? bend : 0);
         var p1 = edge(a, mx, my), p2 = edge(b, mx, my);
         out += '<path d="M' + p1[0] + " " + p1[1] + "Q" + mx + " " + my + " " + p2[0] + " " + p2[1] + '" class="fc-line ' + e.style + '"' + (e.arrow ? ' marker-end="url(#fc-arrow)"' : "") + "/>";
         if (e.label) { var parts = e.label.split(/\\n|<br\s*\/?>/), lw = Math.max.apply(null, parts.map(px)) + 10, lh = parts.length * 16 + 4;
-          out += '<rect x="' + (mx - lw / 2) + '" y="' + (my - lh / 2) + '" width="' + lw + '" height="' + lh + '" class="fc-label-bg"/>';
-          parts.forEach(function (t, j) { out += '<text x="' + mx + '" y="' + (my - lh / 2 + 15 + j * 16) + '" class="fc-label">' + esc(t) + "</text>"; }); }
+          var lx = 0.25 * p1[0] + 0.5 * mx + 0.25 * p2[0], ly = 0.25 * p1[1] + 0.5 * my + 0.25 * p2[1];
+          labels += '<rect x="' + (lx - lw / 2) + '" y="' + (ly - lh / 2) + '" width="' + lw + '" height="' + lh + '" class="fc-label-bg"/>';
+          parts.forEach(function (t, j) { labels += '<text x="' + lx + '" y="' + (ly - lh / 2 + 15 + j * 16) + '" class="fc-label">' + esc(t) + "</text>"; }); }
       });
       order.forEach(function (id) {
         var n = nodes[id], round = n.shape === "(" || n.shape === "([" ? 14 : n.shape === "((" ? n.h / 2 : 2;
@@ -458,9 +472,11 @@
         if (n.shape === "[(") out += '<path d="M' + n.x + " " + (n.y + 7) + "H" + (n.x + n.w) + '" class="fc-line"/>';
         n.lines.forEach(function (t, j) { out += '<text x="' + (n.x + n.w / 2) + '" y="' + (n.y + 23 + j * 19) + '" class="fc-text">' + esc(t) + "</text>"; });
       });
-      var pad = 14, drawing = svg(W + pad * 2, H + pad * 2, '<g transform="translate(' + pad + " " + pad + ')">' + out + "</g>", "fc");
+      var pad = 14, room = Math.max(280, document.documentElement.clientWidth - 44);
+      if (horizontal && !forced && W + pad * 2 > room) return flowchart(source, dir === "RL" ? "BT" : "TD");
+      var drawing = svg(W + pad * 2, H + pad * 2, '<g transform="translate(' + pad + " " + pad + ')">' + out + labels + "</g>", "fc");
       drawing.removeAttribute("aria-hidden"); drawing.setAttribute("role", "img"); drawing.setAttribute("aria-label", "架構圖：" + order.map(function (id) { return nodes[id].lines.join(" "); }).join("、"));
-      return h("figure", { class: "chart" }, h("div", { class: "scroll" }, drawing));
+      return h("figure", { class: "chart" }, W + pad * 2 > room ? h("p", { class: "more" }, "這張圖比畫面寬，可以左右捲動。") : null, h("div", { class: "scroll", tabindex: W + pad * 2 > room ? "0" : null }, drawing));
     } catch (error) { return fail(); }
   }
 
@@ -521,6 +537,7 @@
     if (openDetails) Array.prototype.forEach.call(app.querySelectorAll("details"), function (d, i) { if (openDetails[i]) d.open = true; });
     if (openFiles && openFiles.some(Boolean)) setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll("button.file"), function (b, i) { if (openFiles[i]) b.click(); }); }, 60);
     window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
+    var current = app.querySelector(".top-projects [aria-current]"); if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   var etag = null;
   function poll() {
@@ -536,5 +553,7 @@
   }
   try { var saved = localStorage.getItem(THEME_KEY); if (saved) document.documentElement.setAttribute("data-theme", saved); } catch (e) {}
   window.addEventListener("hashchange", function () { draw(false); });
+  var resizing = null;
+  window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture") draw(true); }, 200); });
   poll(); setInterval(poll, 4000);
 })();

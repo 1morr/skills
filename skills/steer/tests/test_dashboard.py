@@ -122,7 +122,7 @@ class RenderTests(unittest.TestCase):
     def test_links_only_where_they_lead_somewhere_safe(self):
         link = lambda target: "/blob/k/" + target if target.startswith("docs/") else None
         out = dashboard.render("[shot](docs/evidence/001/a.png) [site](https://example.org/x) [bad](javascript:alert(1)) [gone](../x.md)", link)
-        self.assertIn('<figure><img alt="shot" src="/blob/k/docs/evidence/001/a.png"', out)
+        self.assertIn('<figure><a href="/blob/k/docs/evidence/001/a.png" target="_blank" rel="noopener"><img alt="shot" src="/blob/k/docs/evidence/001/a.png"', out)
         self.assertIn('href="https://example.org/x" rel="noopener noreferrer"', out)
         self.assertNotIn("javascript:", out.split("</a>")[-1].split("gone")[0].replace('class="path">javascript:alert(1', ""))
         self.assertNotIn('href="javascript', out)
@@ -238,6 +238,12 @@ class ServerTests(unittest.TestCase):
         self.assertEqual([p["key"] for p in data["projects"]], ["pick-a-time"], "only repos with docs/STATUS.md are listed")
         self.assertEqual(self.get("/api/state", {"If-None-Match": headers["ETag"]})[0], 304)
         self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+
+    def test_ping_names_the_repos_so_a_newer_copy_can_take_them_over(self):
+        info = json.loads(self.get("/api/ping")[1].decode("utf-8"))
+        self.assertEqual(info["app"], dashboard.APP)
+        self.assertEqual(info["repos"], [self.repo.root, self.other.root])
+        self.assertEqual(info["source"], dashboard.SOURCE_HASH)
 
     def test_refuses_requests_that_are_not_local(self):
         self.assertEqual(self.get("/api/state", {"Host": "evil.example"})[0], 403)
