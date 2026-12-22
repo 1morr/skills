@@ -1,0 +1,5 @@
+interface:
+  display_name: "Before / After"
+  short_description: "把兩個狀態之間的改動做成一頁離線對照"
+policy:
+  allow_implicit_invocation: false

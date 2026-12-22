@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: layout-only
+description: 只改版面。兩份文字相同的單頁 PDF，單欄改成雙欄。跑的時候要讓 uv 連得到 pypi.org 和 files.pythonhosted.org 來裝 PyMuPDF。
+expected_outcome: 文字改動 0 處；兩版畫面排在最前面；開頭那句講版面。
+runs: 1
+context:
+  scaffold_script: fixture.sh
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]
