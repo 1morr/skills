@@ -367,6 +367,22 @@ class CommandLineTests(Base):
         self.assertEqual(code, 0)
         self.assertRegex(out, r"^[0-9a-f]{7}\t\d{4}-\d\d-\d\d\tTest\tfeat: vibe one\n$")
 
+    def test_an_older_copy_of_the_checker_in_the_project_is_reported(self):
+        with open(docs_check.__file__, "rb") as handle:
+            current = handle.read().decode("utf-8")
+        self.repo.write("scripts/docs_check.py", current)
+        self.repo.commit("chore: add the checker")
+        self.assertEqual(self.run_main(), (0, "0 errors, 0 warnings\n"))
+        self.repo.write("scripts/docs_check.py", current + "# an older copy\n")
+        self.repo.commit("chore: checker drifts")
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("warn  scripts/docs_check.py: not the same as the checker that is running", out)
+        self.assertTrue(out.endswith("0 errors, 1 warning\n"))
+        self.assertEqual(self.run_main("--strict")[0], 1)
+        shutil.rmtree(os.path.join(self.repo.root, ".git"))
+        self.assertIn("warn  scripts/docs_check.py: not the same as the checker that is running", self.run_main()[1])
+
     def test_works_outside_git(self):
         shutil.rmtree(os.path.join(self.repo.root, ".git"))
         self.repo.write("docs/tickets/001-a.md", ticket(status="done", evidence="- ran at abc1234"))

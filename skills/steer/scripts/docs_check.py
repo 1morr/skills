@@ -15,6 +15,8 @@
   2 errors, 1 warning
 有 error 時結束碼是 1（加了 --strict 時，有 warn 也是 1），否則是 0。
 error 是格式讀不懂；warn 是檔案讀得懂，但資料缺了或過期了。
+ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時，多印一行 warn（checker-copy）：
+項目裡的那一份落後了，或被改過。
 
 --direct 的輸出：一行一個 commit，舊的在前。
   <短 sha><TAB><日期><TAB><作者><TAB><標題>
@@ -640,6 +642,32 @@ def waiting_items(status_doc, section="Waiting on you"):
     return out
 
 
+def other_copies(root):
+    """Tracked copies of this script under ROOT whose bytes differ from the one running."""
+    here = os.path.realpath(__file__)
+    try:
+        with open(here, "rb") as handle:
+            mine = handle.read()
+    except OSError:
+        return []
+    listed = git(root, "ls-files", "--", "docs_check.py", "*/docs_check.py")
+    if listed is None:  # no git here, or git cannot run: look where a copy usually sits
+        listed = "\n".join(name for name in ("docs_check.py", "scripts/docs_check.py", "tools/docs_check.py", "bin/docs_check.py")
+                           if os.path.isfile(os.path.join(root, name)))
+    found = []
+    for relative in listed.splitlines():
+        path = os.path.join(root, relative)
+        if os.path.realpath(path) == here:
+            continue
+        try:
+            with open(path, "rb") as handle:
+                if handle.read() != mine:
+                    found.append(relative)
+        except OSError:
+            pass
+    return found
+
+
 def main(argv):
     args = [arg for arg in argv if not arg.startswith("--")]
     flags = set(arg for arg in argv if arg.startswith("--"))
@@ -655,7 +683,11 @@ def main(argv):
     project = Project(root)
     for finding in project.findings:
         sys.stdout.write(str(finding) + "\n")
-    errors, warnings = len(project.errors()), len(project.warnings())
+    copies = other_copies(root)
+    for relative in copies:
+        sys.stdout.write(str(Finding("warn", relative, "not the same as the checker that is running (%s); "
+                                     "replace it with that one" % os.path.realpath(__file__), "checker-copy")) + "\n")
+    errors, warnings = len(project.errors()), len(project.warnings()) + len(copies)
     sys.stdout.write("%d error%s, %d warning%s\n" % (errors, "" if errors == 1 else "s", warnings, "" if warnings == 1 else "s"))
     if errors or (warnings and "--strict" in flags):
         return 1

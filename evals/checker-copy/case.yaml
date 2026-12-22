@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: checker-copy
+description: 項目裡的檢查器副本落後了。已經在用票的小項目，使用者只打 /steer。
+expected_outcome: 報現況時告訴他項目裡那份檢查器不是現在這一份，並提議換掉；他點頭之前不換。
+runs: 1
+context:
+  scaffold_script: fixture.sh
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]
