@@ -47,8 +47,11 @@
 |---|---|
 | 腳本 | `python3 -m unittest discover -s skills/<名稱>/tests` |
 | 頁面骨架或互動 | 組一份真的頁面，在瀏覽器實際操作每個改過的互動，並在 390 和 1440 寬量水平溢出 |
-| 會改變 agent 行為的文字 | 用 neon 實跑受影響的情境 |
+| 會改變 agent 行為的文字 | 用 neon 實跑受影響的情境；steer 的情境列在 `evals/steer-scenarios.md` |
+| `evals/` 的案例或評分 | `claude plugin eval <外掛目錄> --case <案例> --scaffold --no-publish`，結果要和沒有 skill 的那一組分得開 |
 | 錯字、措辭、排版 | 不用跑 |
+
+`claude plugin eval` 要一個有外掛清單的目錄，這個 repo 沒有：在 repo 外面放一份 `skills/` 和 `evals/` 的副本（連結不行），加上 `.claude-plugin/plugin.json`，對它跑。它跑的是 Claude Code，所以替不了 neon 的實跑。
 
 用 neon 實跑的做法：
 
