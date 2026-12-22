@@ -1,0 +1,5 @@
+interface:
+  display_name: "steer"
+  short_description: "用對話把想法帶成能長期維護的產品"
+policy:
+  allow_implicit_invocation: false

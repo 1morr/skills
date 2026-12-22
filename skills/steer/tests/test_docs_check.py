@@ -1,0 +1,366 @@
+"""Tests for scripts/docs_check.py. Run: python3 -m unittest discover -s skills/steer/tests"""
+
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+
+import docs_check  # noqa: E402
+
+STATUS = """# Status
+
+## Next
+Build the next ticket.
+> do the phase 1 tickets
+
+## Waiting on you
+- [002] Sign-in or not? Suggested: no sign-in.
+
+## Unverified
+- Dragging on a real phone.
+"""
+
+ROADMAP = """# Roadmap
+
+## Phase 1: Two friends can pick a time
+The narrowest path.
+
+## Phase 2: Sharing
+"""
+
+TICKET = """---
+status: {status}
+phase: 1
+{extra}---
+# Pick a time
+
+## Request
+> I want a small tool to pick a time with friends
+
+## Done when
+- {done}
+
+## Evidence
+{evidence}
+"""
+
+
+def ticket(status="todo", extra="", done="Two people see the overlap", evidence=""):
+    return TICKET.format(status=status, extra=extra, done=done, evidence=evidence)
+
+
+class Repo(object):
+    def __init__(self):
+        self.root = tempfile.mkdtemp(prefix="docs-check-")
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Test")
+        self.git("config", "commit.gpgsign", "false")
+        self.clock = 1700000000
+
+    def git(self, *args):
+        env = dict(os.environ)
+        stamp = "%d +0000" % getattr(self, "clock", 1700000000)
+        env["GIT_AUTHOR_DATE"] = stamp
+        env["GIT_COMMITTER_DATE"] = stamp
+        done = subprocess.run(["git", "-C", self.root] + list(args), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env, check=True)
+        return done.stdout.decode("utf-8").strip()
+
+    def write(self, relative, text):
+        path = os.path.join(self.root, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write(text)
+
+    def commit(self, message, *extra):
+        self.clock += 60
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message, *extra)
+        return self.git("rev-parse", "HEAD")
+
+    def base(self):
+        self.write("docs/STATUS.md", STATUS)
+        self.write("docs/ROADMAP.md", ROADMAP)
+        self.write("docs/tickets/002-sign-in.md", ticket())
+
+    def codes(self, level=None):
+        project = docs_check.Project(self.root)
+        return sorted(f.code for f in project.findings if level is None or f.level == level)
+
+    def close(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+        self.repo.base()
+
+
+class FormatTests(Base):
+    def test_clean_project_has_no_findings(self):
+        self.repo.write("docs/tickets/001-pick-a-time.md", ticket())
+        self.repo.write("docs/decisions/0001-use-sqlite.md",
+                        "---\nstatus: accepted\ndecided-by: agent\nticket: 001\n---\n# Use SQLite\n\nWhy.\n")
+        self.repo.commit("docs: plan")
+        self.assertEqual(self.repo.codes(), [])
+
+    def test_unknown_status_is_an_error_with_its_line(self):
+        self.repo.write("docs/tickets/001-pick-a-time.md", ticket(status="wip"))
+        project = docs_check.Project(self.repo.root)
+        errors = project.errors()
+        self.assertEqual([e.code for e in errors], ["ticket-status"])
+        self.assertEqual(errors[0].line, 2)
+
+    def test_broken_front_matter_missing_sections_and_bad_name(self):
+        self.repo.write("docs/tickets/001-a.md", "---\nstatus todo\n---\n# T\n\n## Request\nx\n\n## Done when\ny\n")
+        self.repo.write("docs/tickets/003-b.md", "---\nstatus: todo\nphase: 1\n---\n# T\n\n## Request\nx\n")
+        self.repo.write("docs/tickets/Four.md", ticket())
+        self.repo.write("docs/tickets/005-no-front.md", "# T\n\n## Request\nx\n\n## Done when\ny\n")
+        codes = self.repo.codes("error")
+        self.assertIn("front-matter", codes)
+        self.assertIn("ticket-section", codes)
+        self.assertIn("ticket-name", codes)
+        self.assertEqual(codes.count("front-matter"), 2)
+
+    def test_headings_inside_code_fences_are_not_sections(self):
+        body = ticket().replace("- Two people see the overlap", "```\n## Evidence\nnot a heading\n```")
+        doc = docs_check.Doc("x", body)
+        self.assertEqual([name for name, _ in doc.sections], ["Request", "Done when", "Evidence"])
+        self.assertIn("not a heading", doc.section("Done when"))
+
+    def test_duplicate_ticket_number(self):
+        self.repo.write("docs/tickets/002-other.md", ticket())
+        self.assertIn("ticket-duplicate", self.repo.codes("error"))
+
+    def test_status_file_needs_its_three_headings(self):
+        self.repo.write("docs/STATUS.md", "# Status\n\n## Next\nx\n> say this\n")
+        self.assertEqual(self.repo.codes("error"), ["status-section", "status-section"])
+        os.remove(os.path.join(self.repo.root, "docs/STATUS.md"))
+        self.assertEqual(self.repo.codes("error"), ["status-missing"])
+
+    def test_next_without_a_sentence_to_say_and_unknown_refs_warn(self):
+        self.repo.write("docs/STATUS.md", STATUS.replace("> do the phase 1 tickets\n", "").replace("[002]", "[009]"))
+        self.assertEqual(self.repo.codes("warn"), ["next-say", "ref"])
+
+    def test_decision_fields(self):
+        self.repo.write("docs/decisions/0001-a.md", "---\nstatus: maybe\ndecided-by: me\nratified: sure\n---\n# A\n")
+        self.repo.write("docs/decisions/0002-b.md", "---\nstatus: superseded\ndecided-by: you\n---\n# B\n")
+        self.repo.write("docs/decisions/note.md", "# stray\n")
+        self.assertEqual(self.repo.codes("error"),
+                         ["decision-name", "decision-ratified", "decision-status", "decision-who"])
+        self.assertEqual(self.repo.codes("warn"), ["ref"])
+
+    def test_phase_must_exist_in_roadmap(self):
+        self.repo.write("docs/tickets/001-a.md", ticket().replace("phase: 1", "phase: 7"))
+        self.assertEqual(self.repo.codes(), ["ticket-phase"])
+
+    def test_pending_ratification_lists_only_unratified_agent_decisions(self):
+        self.repo.write("docs/decisions/0001-a.md", "---\nstatus: accepted\ndecided-by: agent\n---\n# A\n")
+        self.repo.write("docs/decisions/0002-b.md", "---\nstatus: accepted\ndecided-by: agent\nratified: yes\n---\n# B\n")
+        self.repo.write("docs/decisions/0003-c.md", "---\nstatus: accepted\ndecided-by: you\n---\n# C\n")
+        project = docs_check.Project(self.repo.root)
+        self.assertEqual([d.number for d in project.pending_ratification()], ["0001"])
+
+    def test_waiting_items_and_say_line(self):
+        doc = docs_check.Doc("docs/STATUS.md", STATUS)
+        self.assertEqual(docs_check.say_line(doc.section("Next")), "do the phase 1 tickets")
+        items = docs_check.waiting_items(doc)
+        self.assertEqual(items[0]["ref"], "002")
+        self.assertTrue(items[0]["text"].startswith("Sign-in or not?"))
+
+
+class HistoryTests(Base):
+    def finish_ticket(self, reviewed_tip=True):
+        repo = self.repo
+        repo.write("docs/tickets/001-pick.md", ticket(status="doing"))
+        repo.commit("docs: start ticket 001")
+        repo.git("checkout", "-q", "-b", "ticket/001-pick")
+        repo.write("app.py", "print('hi')\n")
+        work = repo.commit("feat: pick a time")
+        repo.git("checkout", "-q", "main")
+        repo.clock += 60
+        repo.git("merge", "-q", "--no-ff", "ticket/001-pick", "-m", "merge: ticket 001 pick a time", "-m", "Ticket: 001")
+        reviewed = work if reviewed_tip else repo.git("rev-parse", "HEAD~1")
+        repo.write("docs/tickets/001-pick.md",
+                   ticket(status="done", extra="reviewed: %s\n" % reviewed[:10],
+                          evidence="- `python3 app.py` printed hi at %s" % work[:8]))
+        repo.commit("docs: finish ticket 001")
+        return work
+
+    def test_finished_ticket_with_review_evidence_and_merge_is_clean(self):
+        self.finish_ticket()
+        self.assertEqual(self.repo.codes(), [])
+
+    def test_records_written_inside_the_merge_commit_are_read(self):
+        repo = self.repo
+        repo.write("docs/tickets/001-pick.md", ticket(status="doing"))
+        repo.commit("docs: start ticket 001")
+        repo.git("checkout", "-q", "-b", "ticket/001-pick")
+        repo.write("app.py", "print('hi')\n")
+        work = repo.commit("feat: pick a time")
+        repo.git("checkout", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "--no-commit", "ticket/001-pick")
+        done = ticket(status="done", extra="reviewed: %s\n" % work[:10], evidence="- ran at %s" % work[:8])
+        repo.write("docs/tickets/001-pick.md", done)
+        repo.commit("merge: ticket 001 pick a time", "-m", "Ticket: 001")
+        self.assertEqual(len(repo.git("rev-list", "--parents", "-1", "HEAD").split()), 3)
+        self.assertEqual(self.repo.codes(), [])
+        repo.write("docs/tickets/001-pick.md", done.replace("Two people", "Four people"))
+        repo.commit("docs: change what done means")
+        self.assertEqual(self.repo.codes(), ["evidence-stale"])
+
+    def test_done_without_evidence_review_or_merge_warns(self):
+        self.repo.write("docs/tickets/001-pick.md", ticket(status="doing"))
+        self.repo.commit("docs: start")
+        self.repo.write("docs/tickets/001-pick.md", ticket(status="done"))
+        self.repo.commit("docs: finish")
+        self.assertEqual(self.repo.codes("warn"), ["evidence-missing", "merge-missing", "review-missing"])
+        self.assertEqual(self.repo.codes("error"), [])
+
+    def test_review_of_another_commit_than_the_merged_one_is_stale(self):
+        self.finish_ticket(reviewed_tip=False)
+        self.assertEqual(self.repo.codes(), ["review-stale"])
+
+    def test_reviewed_no_is_reported_as_unreviewed(self):
+        work = self.finish_ticket()
+        text = ticket(status="done", extra="reviewed: no\n", evidence="- ran at %s" % work[:8])
+        self.repo.write("docs/tickets/001-pick.md", text)
+        self.repo.commit("docs: say it was not reviewed")
+        self.assertEqual(self.repo.codes(), ["review-none"])
+
+    def test_done_when_changed_after_evidence_marks_evidence_stale(self):
+        work = self.finish_ticket()
+        fresh = ticket(status="done", extra="reviewed: %s\n" % work[:10], done="Three people see the overlap",
+                       evidence="- `python3 app.py` printed hi at %s" % work[:8])
+        self.repo.write("docs/tickets/001-pick.md", fresh)
+        self.assertEqual(self.repo.codes(), ["evidence-stale"], "uncommitted change counts")
+        self.repo.commit("docs: change what done means")
+        self.assertEqual(self.repo.codes(), ["evidence-stale"])
+        self.repo.write("docs/tickets/001-pick.md", fresh.replace("printed hi", "printed hi again"))
+        self.repo.commit("docs: redo the evidence")
+        self.assertEqual(self.repo.codes(), [])
+
+    def test_ticket_recorded_after_the_fact_is_not_chased_for_review(self):
+        self.repo.write("docs/tickets/001-old.md", ticket(status="done", evidence="(nothing kept from the old flow)"))
+        self.repo.commit("docs: import old tickets")
+        project = docs_check.Project(self.repo.root)
+        self.assertEqual([f.code for f in project.findings], [])
+        self.assertIn("after-the-fact", project.tickets[0].flags)
+
+    def test_evidence_naming_an_unknown_commit_warns(self):
+        work = self.finish_ticket()
+        text = ticket(status="done", extra="reviewed: %s\n" % work[:10], evidence="- ran at abc1234, on 20261222")
+        self.repo.write("docs/tickets/001-pick.md", text)
+        self.repo.commit("docs: wrong sha")
+        self.assertEqual(self.repo.codes(), ["evidence-commit", "evidence-commit"])
+
+
+class DirectCommitTests(Base):
+    def subjects(self):
+        return [c["subject"] for c in docs_check.direct_commits(self.repo.root)]
+
+    def test_lists_code_commits_without_trailers_only(self):
+        repo = self.repo
+        first = repo.commit("docs: plan")
+        repo.commit("docs: adopt", "-m", "Reconciled: %s" % first)
+        repo.write("a.py", "1\n")
+        repo.commit("feat: vibe one")
+        repo.write("b.py", "1\n")
+        repo.commit("fix: small thing", "-m", "Evidence: python3 b.py -> ok")
+        repo.write("docs/notes.md", "x\n")
+        repo.write("README.md", "x\n")
+        repo.commit("docs: notes")
+        repo.git("checkout", "-q", "-b", "ticket/003-x")
+        repo.write("c.py", "1\n")
+        repo.commit("feat: worker commit")
+        repo.git("checkout", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "ticket/003-x", "-m", "merge: ticket 003", "-m", "Ticket: 003")
+        repo.git("checkout", "-q", "-b", "side")
+        repo.write("d.py", "1\n")
+        repo.commit("feat: someone else's branch")
+        repo.git("checkout", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "side", "-m", "Merge branch 'side'")
+        self.assertEqual(self.subjects(), ["feat: vibe one", "Merge branch 'side'"])
+
+    def test_reconciled_trailer_moves_the_watermark_to_the_named_commit(self):
+        repo = self.repo
+        repo.commit("docs: plan")
+        repo.write("a.py", "1\n")
+        seen = repo.commit("feat: vibe one")
+        repo.write("b.py", "1\n")
+        repo.commit("feat: vibe two")
+        self.assertEqual(self.subjects(), ["feat: vibe one", "feat: vibe two"])
+        repo.commit("chore: acknowledge direct commits", "-m", "Reconciled: %s" % seen[:9])
+        self.assertEqual(self.subjects(), ["feat: vibe two"])
+
+    def test_history_up_to_the_commit_that_set_the_project_up_is_not_listed(self):
+        repo = self.repo
+        for name in ("docs/STATUS.md", "docs/ROADMAP.md", "docs/tickets/002-sign-in.md"):
+            os.remove(os.path.join(repo.root, name))  # this project has no plan yet
+        repo.write("old.py", "1\n")
+        repo.commit("feat: written before any ticket existed")
+        self.assertEqual(self.subjects(), ["feat: written before any ticket existed"], "no plan yet: nothing to measure from")
+        repo.write("docs/STATUS.md", "# Status\n\n## Next\nx\n\n## Waiting on you\n- none\n\n## Unverified\n- none\n")
+        repo.write("scripts/docs_check.py", "# the checker, copied in\n")
+        repo.write(".gitignore", "node_modules\n")
+        repo.commit("docs: initialize project plan")
+        self.assertEqual(self.subjects(), [], "the setup commit and what came before it need no ticket")
+        repo.write("a.py", "1\n")
+        repo.commit("feat: vibe after setup")
+        self.assertEqual(self.subjects(), ["feat: vibe after setup"])
+
+    def test_after_setup_every_code_commit_is_listed_until_a_watermark(self):
+        self.repo.commit("docs: plan")
+        self.repo.write("a.py", "1\n")
+        self.repo.commit("feat: no ticket")
+        self.assertEqual(self.subjects(), ["feat: no ticket"])
+
+
+class CommandLineTests(Base):
+    def run_main(self, *args):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = docs_check.main([self.repo.root] + list(args))
+        return code, out.getvalue()
+
+    def test_exit_status_and_output(self):
+        code, out = self.run_main()
+        self.assertEqual((code, out), (0, "0 errors, 0 warnings\n"))
+        self.repo.write("docs/tickets/001-a.md", ticket(status="wip").replace("phase: 1", "phase: 9"))
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn('error docs/tickets/001-a.md:2: status "wip" is not one of todo, doing, review, done, dropped', out)
+        self.assertTrue(out.endswith("1 error, 1 warning\n"))
+
+    def test_strict_fails_on_warnings(self):
+        self.repo.write("docs/tickets/001-a.md", ticket().replace("phase: 1", "phase: 9"))
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.run_main("--strict")[0], 1)
+
+    def test_direct_prints_one_line_per_commit(self):
+        self.repo.commit("docs: plan")
+        self.repo.write("a.py", "1\n")
+        self.repo.commit("feat: vibe one")
+        code, out = self.run_main("--direct")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"^[0-9a-f]{7}\t\d{4}-\d\d-\d\d\tTest\tfeat: vibe one\n$")
+
+    def test_works_outside_git(self):
+        shutil.rmtree(os.path.join(self.repo.root, ".git"))
+        self.repo.write("docs/tickets/001-a.md", ticket(status="done", evidence="- ran at abc1234"))
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("review-missing", [f.code for f in docs_check.Project(self.repo.root).findings])
+
+
+if __name__ == "__main__":
+    unittest.main()
