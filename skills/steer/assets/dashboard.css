@@ -250,3 +250,23 @@ details[open] > summary > .mark-chev, button[aria-expanded="true"] .mark-chev { 
   .top-projects a { white-space: nowrap; padding: 8px 12px 9px; flex: none; } .top-projects a:first-child { padding-left: 0; }
   .brand { padding: 9px 0 3px; }
 }
+/* after the verdict pass: one bar layout at every width, with a cue when projects run off the edge */
+.board-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 22px; align-items: center; }
+.board-top .theme { grid-column: 3; grid-row: 1; margin: 0; }
+.top-projects { grid-column: 1 / -1; grid-row: 2; margin: 0; width: auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.top-projects::-webkit-scrollbar { display: none; }
+.top-projects a { white-space: nowrap; padding: 7px 12px 9px; flex: none; align-items: baseline; } .top-projects a:first-child { padding-left: 0; }
+.top-projects.more-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); }
+.top-projects.more-left { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); }
+.top-projects.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); }
+.brand { padding: 9px 0 3px; }
+.folder { font-size: var(--small); font-weight: 400; opacity: .72; margin-left: .5em; white-space: nowrap; }
+th .folder, .ch-proj .folder, .sub h1 .folder { display: block; margin-left: 0; }
+.sub h1 .folder { color: var(--soft); opacity: 1; }
+.need-board th { white-space: normal; min-width: 9em; } .say-board th { white-space: normal; min-width: 8em; max-width: 15em; }
+.fold button { display: flex; gap: .5em; align-items: center; }
+.md figure { width: 200px; max-width: 100%; } .md figure img { width: 100%; height: auto; max-height: 300px; object-fit: cover; object-position: top left; }
+@media (max-width: 900px) { .board-top { grid-template-columns: minmax(0, 1fr) auto; } .board-top .theme { grid-column: 2; } }
+.top-projects { scroll-padding-inline: 56px; }
+.changes li { grid-template-columns: 13em minmax(0, 1fr); }
+@media (max-width: 560px) { .changes li { grid-template-columns: minmax(0, 1fr); } }

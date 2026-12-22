@@ -54,6 +54,8 @@
     var parts = String(text).split("`");
     return parts.map(function (part, i) { return i % 2 ? h("code", {}, part) : part; });
   }
+  // A project's name; projects that share a name also show their folder, small, on a second line.
+  function pname(p) { return p.folder ? [p.name, h("span", { class: "folder" }, p.folder)] : p.name; }
   function hasError(x) { return (x.findings || []).some(function (f) { return f.level === "error"; }); }
   function ticketKind(t) { return hasError(t) ? "bad" : t.waiting ? "need" : t.blocked ? "blocked" : STAGE_NAME[t.status] ? t.status : "bad"; }
   function stateWord(t) {
@@ -146,7 +148,7 @@
     if (previous) diff(previous, now).forEach(function (c) { if (c.ref) S.fresh[c.p + ":" + c.ref] = true; });
     var count = {};
     data.projects.forEach(function (p) { count[p.name] = (count[p.name] || 0) + 1; });
-    data.projects.forEach(function (p) { if (count[p.name] > 1) p.name = p.name + "（" + p.path.split("/").pop() + "）"; });
+    data.projects.forEach(function (p) { p.folder = count[p.name] > 1 ? p.path.split("/").pop() : null; });
     S.data = data;
     S.changes = diff(S.seen, now);
     S.changes.forEach(function (c) { if (c.ref) S.fresh[c.p + ":" + c.ref] = true; });
@@ -158,24 +160,24 @@
     return h("section", { class: "changes", "aria-live": "polite" }, h("h2", {}, mark("new", 10), "你上次看過之後變了什麼", h("button", { class: "ack", type: "button", on: { click: acknowledge } }, "知道了")),
       h("ul", {}, list.map(function (c) {
         var p = project(c.p), to = c.ref && ticket(p, c.ref) ? "/p/" + p.key + "/t/" + c.ref : c.decision ? "/p/" + p.key + "/decisions" : c.graph ? "/p/" + p.key + "/graph" : "/p/" + p.key;
-        return h("li", { class: c.need ? "need" : null }, h("span", { class: "ch-proj" }, p ? p.name : c.p), link(to, "ch-text", c.text));
+        return h("li", { class: c.need ? "need" : null }, h("span", { class: "ch-proj" }, p ? pname(p) : c.p), link(to, "ch-text", c.text));
       })));
   }
 
   // ---------- the board
   function needRows(list) {
     var rows = [];
-    list.forEach(function (p) { p.waiting.forEach(function (w) { rows.push(h("tr", { class: "need" }, h("th", { scope: "row" }, mark("need", 12), link("/p/" + p.key, null, p.name)),
+    list.forEach(function (p) { p.waiting.forEach(function (w) { rows.push(h("tr", { class: "need" }, h("th", { scope: "row" }, mark("need", 12), link("/p/" + p.key, null, pname(p))),
       h("td", { class: "c-no" }, w.ref && ticket(p, w.ref) ? link("/p/" + p.key + "/t/" + w.ref, "ref", w.ref) : (w.ref || "")), h("td", { class: "c-text", html: w.html }))); }); });
     var pending = [];
-    list.forEach(function (p) { var n = pendingDecisions(p).length; if (n) pending.push(link("/p/" + p.key + "/decisions", null, p.name + "：" + n + " 個決定等你追認")); });
+    list.forEach(function (p) { var n = pendingDecisions(p).length; if (n) pending.push(link("/p/" + p.key + "/decisions", null, p.name + (p.folder ? "（" + p.folder + "）" : "") + "：" + n + " 個決定等你追認")); });
     return h("div", {}, rows.length ? h("table", { class: "board need-board" }, h("caption", {}, "等你決定 " + rows.length + " 件"), h("tbody", {}, rows))
       : h("p", { class: "calm" }, "沒有事在等你決定。"), pending.length ? h("p", { class: "ratify" }, mark("need", 12), pending) : null);
   }
   function sayRows(list) {
     return h("table", { class: "board say-board" }, h("caption", {}, "下一句可以說"), h("tbody", {}, list.map(function (p) {
       var s = sayOf(p);
-      return h("tr", {}, h("th", { scope: "row" }, p.name), h("td", { class: "c-say" }, h("q", {}, s.text), s.guessed ? h("span", { class: "guess" }, mark("warn", 12), "項目沒有寫，這句是從現況推算的") : null), h("td", { class: "c-copy" }, copyButton(s.text)));
+      return h("tr", {}, h("th", { scope: "row" }, pname(p)), h("td", { class: "c-say" }, h("q", {}, s.text), s.guessed ? h("span", { class: "guess" }, mark("warn", 12), "項目沒有寫，這句是從現況推算的") : null), h("td", { class: "c-copy" }, copyButton(s.text)));
     })));
   }
   function ticketRow(p, t) {
@@ -192,7 +194,7 @@
   function foldable(id, label, rows) {
     if (!rows.length) return [];
     var open = !!S.open[id];
-    var toggle = h("tr", { class: "fold" }, h("td", { colspan: 7 }, h("button", { type: "button", "aria-expanded": String(open), on: { click: function () { S.open[id] = !open; draw(true); } } }, (open ? "收起" : "展開") + label)));
+    var toggle = h("tr", { class: "fold" }, h("td", { colspan: 7 }, h("button", { type: "button", "aria-expanded": String(open), on: { click: function () { S.open[id] = !open; draw(true); } } }, mark("chev", 12), (open ? "收起" : "展開") + label)));
     return [toggle, open ? rows : null];
   }
   function board(list, byPhase) {
@@ -220,7 +222,7 @@
         }
         var dropped = p.tickets.filter(function (t) { return t.status === "dropped"; }).map(function (t) { return ticketRow(p, t); });
         var nPending = pendingDecisions(p).length, errors = p.findings.filter(function (f) { return f.level === "error"; }).length;
-        return h("tbody", {}, byPhase ? null : h("tr", { class: "group" }, h("th", { colspan: 7, scope: "rowgroup" }, link("/p/" + p.key, "g-name", p.name), h("span", { class: "g-count" }, "完成 " + done + " / " + live.length),
+        return h("tbody", {}, byPhase ? null : h("tr", { class: "group" }, h("th", { colspan: 7, scope: "rowgroup" }, link("/p/" + p.key, "g-name", p.name + (p.folder ? "（" + p.folder + "）" : "")), h("span", { class: "g-count" }, "完成 " + done + " / " + live.length),
           errors ? h("span", { class: "g-bad" }, mark("bad", 12), errors + " 處格式讀不懂") : null,
           h("span", { class: "g-links" }, link("/p/" + p.key + "/decisions", null, "決定" + (nPending ? "（" + nPending + " 個等你追認）" : "")), link("/p/" + p.key + "/changelog", null, "變更紀錄"), link("/p/" + p.key + "/graph", null, "commit 圖")))),
           body, foldable(p.key + ":dropped", "不做了的 " + dropped.length + " 張票", dropped));
@@ -312,7 +314,7 @@
         return h("li", {}, link("/p/" + p.key + "/c/" + c.sha.slice(0, 12), "sha", c.sha.slice(0, 7)), h("span", { class: "subject" }, c.subject), h("time", {}, day(c.time)));
       })) : h("p", { class: "missing" }, "還沒有 commit")),
       commits.length ? row("實際改了什麼", changedFiles(p, commits)) : null,
-      row("驗收的證據", t.evidence ? h("div", { class: "md evidence", html: t.evidence }) : h("p", { class: "missing" }, mark("warn", 12), t.status === "done" ? "完成了但沒有留證據" : "做完才會有")),
+      row("驗收的證據", t.evidence ? [t.evidence.indexOf("<figure>") !== -1 ? h("p", { class: "more" }, "點圖看原尺寸。") : null, h("div", { class: "md evidence", html: t.evidence })] : h("p", { class: "missing" }, mark("warn", 12), t.status === "done" ? "完成了但沒有留證據" : "做完才會有")),
       t.reviewed ? row("獨立審查", h("p", {}, t.reviewed === "no" ? [mark("warn", 12), " 沒有經過獨立審查"] : ["核准的版本：", commitOf(p, t.reviewed) ? link("/p/" + p.key + "/c/" + t.reviewed.slice(0, 12), "sha", t.reviewed.slice(0, 7)) : t.reviewed.slice(0, 7)])) : null,
       t.more.map(function (m) { return row(m.name, h("div", { class: "md", html: m.html })); }),
       decisions.length ? row("相關的決定", decisions.map(function (d) { return decisionItem(d); })) : null);
@@ -461,7 +463,9 @@
         var p1 = edge(a, mx, my), p2 = edge(b, mx, my);
         out += '<path d="M' + p1[0] + " " + p1[1] + "Q" + mx + " " + my + " " + p2[0] + " " + p2[1] + '" class="fc-line ' + e.style + '"' + (e.arrow ? ' marker-end="url(#fc-arrow)"' : "") + "/>";
         if (e.label) { var parts = e.label.split(/\\n|<br\s*\/?>/), lw = Math.max.apply(null, parts.map(px)) + 10, lh = parts.length * 16 + 4;
-          var lx = 0.25 * p1[0] + 0.5 * mx + 0.25 * p2[0], ly = 0.25 * p1[1] + 0.5 * my + 0.25 * p2[1];
+          var fan = edges.filter(function (o) { return o.a === e.a && o.b !== e.a; }).length, into = edges.filter(function (o) { return o.b === e.b && o.a !== e.b; }).length;
+          var t = fan > 1 ? 0.7 : into > 1 ? 0.3 : 0.5, u = 1 - t;
+          var lx = u * u * p1[0] + 2 * u * t * mx + t * t * p2[0], ly = u * u * p1[1] + 2 * u * t * my + t * t * p2[1];
           labels += '<rect x="' + (lx - lw / 2) + '" y="' + (ly - lh / 2) + '" width="' + lw + '" height="' + lh + '" class="fc-label-bg"/>';
           parts.forEach(function (t, j) { labels += '<text x="' + lx + '" y="' + (ly - lh / 2 + 15 + j * 16) + '" class="fc-label">' + esc(t) + "</text>"; }); }
       });
@@ -502,14 +506,14 @@
   function tabs(r) {
     var p = r.p, on = function (v) { return r.view === v || (v === "progress" && r.view === "ticket") || (v === "graph" && r.view === "commit") ? "page" : null; };
     var tab = function (view, label) { return h("a", { href: "#/p/" + p.key + (view === "progress" ? "" : "/" + view), "aria-current": on(view) }, label); };
-    return h("div", { class: "sub" }, h("h1", {}, p.name), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), tab("architecture", "架構"), tab("workflow", "流程"),
+    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), tab("architecture", "架構"), tab("workflow", "流程"),
       tab("decisions", "決定" + (pendingDecisions(p).length ? "（" + pendingDecisions(p).length + "）" : "")), tab("changelog", "變更紀錄"), tab("retros", "回顧"), tab("graph", "commit 圖")));
   }
   function page(r) {
     var D = S.data, body, latest = 0;
     D.projects.forEach(function (p) { if (p.commits && p.commits[0]) latest = Math.max(latest, p.commits[0].time); });
     var top = h("header", { class: "board-top" }, link("/", "brand", "項目現況"), h("span", { class: "top-meta" }, D.projects.length + " 個項目" + (latest ? " · 最後變動 " + ago(latest) : "")),
-      h("nav", { class: "top-projects", "aria-label": "項目" }, D.projects.map(function (p) { return h("a", { href: "#/p/" + p.key, "aria-current": r.p === p ? "page" : null }, p.waiting && p.waiting.length ? mark("need", 10) : null, p.name); })), themeButton());
+      h("nav", { class: "top-projects", "aria-label": "項目" }, D.projects.map(function (p) { return h("a", { href: "#/p/" + p.key, "aria-current": r.p === p ? "page" : null }, p.waiting && p.waiting.length ? mark("need", 10) : null, h("span", {}, pname(p))); })), themeButton());
     if (!D.projects.length) body = h("div", { class: "empty" }, h("h1", {}, "還沒有項目"), h("p", {}, "這裡會列出每一個有 docs/STATUS.md 的 repo。在一個項目裡叫大腦開工，它就會出現在這裡。"));
     else if (r.view === "home") body = [h("div", { class: "now-grid" }, needRows(D.projects.filter(function (p) { return !p.broken; })), sayRows(D.projects.filter(function (p) { return !p.broken; }))), changesBlock(), board(D.projects, false)];
     else if (r.view === "missing") body = h("p", { class: "missing" }, mark("bad", 12), "找不到這個項目，它可能已經不在清單上。");
@@ -537,7 +541,9 @@
     if (openDetails) Array.prototype.forEach.call(app.querySelectorAll("details"), function (d, i) { if (openDetails[i]) d.open = true; });
     if (openFiles && openFiles.some(Boolean)) setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll("button.file"), function (b, i) { if (openFiles[i]) b.click(); }); }, 60);
     window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
-    var current = app.querySelector(".top-projects [aria-current]"); if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    var bar = app.querySelector(".top-projects"), current = app.querySelector(".top-projects [aria-current]");
+    if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (bar) { var cue = function () { bar.classList.toggle("more-right", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 4); bar.classList.toggle("more-left", bar.scrollLeft > 4); }; bar.addEventListener("scroll", cue); cue(); }
   }
   var etag = null;
   function poll() {

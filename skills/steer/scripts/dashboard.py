@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
-"""Read-only local dashboard over every project that keeps planning docs.
+"""本機唯讀的 dashboard：一頁看完每一個有規劃文件的項目。
 
-Usage:
-  python3 dashboard.py ensure [--port P] [repo ...]   start it in the background if it is not
-                                                      running, add the repos, print the address
-  python3 dashboard.py serve  [--port P] [repo ...]   run the server in the foreground
-  python3 dashboard.py state  <repo>                  print one project's data as JSON and exit
+用法：
+  python3 dashboard.py ensure [--port P] [repo ...]   沒在跑就在背景啟動，把這些 repo 加進去，印出網址
+  python3 dashboard.py serve  [--port P] [repo ...]   在前景執行伺服器
+  python3 dashboard.py state  <repo>                  把一個項目的資料印成 JSON 就結束
 
-Port: --port, else the environment variable STEER_DASHBOARD_PORT, else 4777.
-It binds 127.0.0.1 only and refuses requests whose Host or Origin is not local.
+埠號：--port，沒給就看環境變數 STEER_DASHBOARD_PORT，再沒有就是 4777。
+只綁 127.0.0.1，Host 或 Origin 不是本機的請求一律拒絕。
 
-Which projects: repos given on the command line or added later by `ensure`,
-then every git repo Orca lists (`orca repo list --json`), then the repo the
-server was started in. Only repos with docs/STATUS.md are shown. Set
-STEER_DASHBOARD_ORCA=off to skip asking Orca.
+顯示哪些項目：命令列給的 repo 和之後用 `ensure` 加進來的，加上 Orca 列出的每個
+git repo（`orca repo list --json`），再加上伺服器啟動時所在的 repo。只有帶
+docs/STATUS.md 的才會出現。設 STEER_DASHBOARD_ORCA=off 就不問 Orca。
+這支腳本或頁面的檔更新之後，再跑一次 `ensure` 會換成新版，並接手舊版正在顯示的項目。
 
-Output: `ensure` prints the address on one line (on failure: the reason, exit 1);
-`state` prints JSON. The page itself is ../assets/dashboard.{html,css,js}.
-Reads git without taking locks, so it never changes a worktree's state.
-Python 3.9+, standard library only.
+輸出：`ensure` 印一行網址（失敗時印原因，結束碼 1）；`state` 印 JSON。
+頁面本身是 ../assets/dashboard.{html,css,js}。
+讀 git 時不上鎖，所以不會改變任何 worktree 的狀態。
+只用 Python 3.9 以上的標準函式庫。
 """
 
 import argparse

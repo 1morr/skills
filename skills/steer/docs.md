@@ -11,7 +11,7 @@
 | `README.md` | 這個產品為誰解決什麼、不做什麼、怎麼啟動 | 標題下第一段是一兩句的產品說明 |
 | `docs/STATUS.md` | 現在：下一步、等他決定的、還沒驗證的 | `## Next`、`## Waiting on you`、`## Unverified` 三個標題 |
 | `docs/ROADMAP.md` | 分成哪幾個階段，每個階段要達到什麼 | 標題 `## Phase 1: 名稱` |
-| `docs/ARCHITECTURE.md` | 主要模組和它們怎麼合作 | 一張 Mermaid `flowchart` 圖，其餘自由 |
+| `docs/ARCHITECTURE.md` | 主要模組和它們怎麼合作。只寫已經做好的；還沒做的要標明「規劃中」 | 一張 Mermaid `flowchart` 圖，其餘自由 |
 | `docs/WORKFLOW.md` | 這個項目的流程：想法怎麼變成票、代碼怎麼驗和合併、UI 怎麼定 | 無 |
 | `docs/tickets/NNN-short-name.md` | 一張票：他的原話、做完的樣子、證據 | 見〈票〉 |
 | `docs/decisions/NNNN-short-name.md` | 一個決定：定了什麼、為什麼、誰定的 | 見〈決定〉 |

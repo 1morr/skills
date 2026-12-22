@@ -1,35 +1,34 @@
 #!/usr/bin/env python3
-"""Check a project's planning docs: status, roadmap, tickets and decisions.
+"""檢查一個項目的規劃文件：現況、階段、票、決定。
 
-Standalone: Python 3.9+, standard library only. Copy this one file into any
-repo and run it from a pre-commit hook or CI.
+可以單獨帶走：只用 Python 3.9 以上的標準函式庫。把這一個檔複製進任何 repo，
+接到 pre-commit 或 CI 就能用。
 
-Usage:
-  python3 docs_check.py [ROOT]            check the docs under ROOT (default: .)
-  python3 docs_check.py [ROOT] --strict   warnings fail too
-  python3 docs_check.py [ROOT] --direct   list main-line commits nobody accounted for
+用法：
+  python3 docs_check.py [ROOT]            檢查 ROOT 底下的文件（預設是目前的資料夾）
+  python3 docs_check.py [ROOT] --strict   有 warn 也算失敗
+  python3 docs_check.py [ROOT] --direct   列出主分支上沒有人交代過的 commit
 
-Check output, one finding per line, then a summary line:
+檢查的輸出：一行一個問題，最後一行是總數。
   error docs/tickets/003-x.md:2: status "wip" is not one of todo, doing, review, done, dropped
   warn  docs/tickets/004-y.md: done but Evidence names no commit
   2 errors, 1 warning
-Exit status is 1 when there is an error (with --strict: or a warning), else 0.
-An error is a file the format cannot read. A warning is missing or outdated
-information in a file that reads fine.
+有 error 時結束碼是 1（加了 --strict 時，有 warn 也是 1），否則是 0。
+error 是格式讀不懂；warn 是檔案讀得懂，但資料缺了或過期了。
 
---direct output, one commit per line, oldest first:
-  <short sha><TAB><date><TAB><author><TAB><subject>
-A commit on HEAD's first-parent line is accounted for when it carries a
-`Ticket:` or `Evidence:` trailer, changes only Markdown or docs/ files, or is
-at or before the commit named by the newest `Reconciled: <sha>` trailer.
+--direct 的輸出：一行一個 commit，舊的在前。
+  <短 sha><TAB><日期><TAB><作者><TAB><標題>
+主分支（HEAD 的 first-parent 線）上的 commit，符合下面任何一項就算交代過：
+結尾有 `Ticket:` 或 `Evidence:` 這種 trailer；只改了 Markdown 或 docs/ 底下的檔；
+或者它在最新一個 `Reconciled: <sha>` 指到的 commit 之前（含那一個）。
 
-What is read (everything else in these files is free text):
-  docs/STATUS.md            headings: ## Next, ## Waiting on you, ## Unverified
-  docs/ROADMAP.md           headings: ## Phase <n>: <name>
-  docs/tickets/NNN-slug.md  front matter: status, phase, reviewed, blocked
-                            headings: # <title>, ## Request, ## Done when, ## Evidence
-  docs/decisions/NNNN-slug.md  front matter: status, decided-by, ratified,
-                            ticket, superseded-by; heading: # <title>
+讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
+  docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified
+  docs/ROADMAP.md              標題：## Phase <n>: <名稱>
+  docs/tickets/NNN-slug.md     檔頭：status、phase、reviewed、blocked
+                               標題：# <票名>、## Request、## Done when、## Evidence
+  docs/decisions/NNNN-slug.md  檔頭：status、decided-by、ratified、ticket、superseded-by
+                               標題：# <決定的名稱>
 """
 
 import os
