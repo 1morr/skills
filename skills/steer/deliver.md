@@ -14,6 +14,8 @@
 
 1. 在主分支把票改成 `doing`。
 2. 請 Orca 開一個子 worktree 和一個新的 worker session。給 worker 的任務書要自己看得懂：票的全文、它可以改什麼、這個項目的 `docs/WORKFLOW.md` 和閘門、流程裡這張票用得上的 skill、有畫面時的 `DESIGN.md`、要交回什麼證據。worker 只改代碼、測試，和這張票的證據檔（`docs/evidence/NNN/`）；其他文件由你寫。
+   - **流程裡定了 skill 的那一步，由那個 skill 決定怎麼做。** 任務書寫出 skill 的路徑，要 worker 從它的第一步照做，並在回報裡列出它的每一步做了沒有、沒做的原因。skill 要決定的事（例如設計 skill 的顏色和版面），任務書裡不先定。skill 要問使用者的問題，worker 轉給你。
+   - 收回報時對這張清單：有步驟沒做又說不出原因，請它補做再收。之前任務書只寫「讀並遵守」，worker 讀了第一個檔就直接動手，使用者以為那個 skill 把過關，其實沒有。
 3. worker 回報後，票改成 `review`，照流程寫的檢查，各開一個全新的 session 去做。給檢查者的任務書：票的全文、流程裡講檢查的那一項、[`review.md`](review.md) 的內容。
 4. 檢查有問題：把問題交回原來的 worker 修，修完只重查新的差異。核准綁在 commit 上，之後分支上有新的 commit 就要重查。
 5. 流程寫的檢查都核准後合併（見下），票改成 `done`，然後請 Orca 把 worktree 和分支清掉。
