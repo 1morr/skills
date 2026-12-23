@@ -11,7 +11,8 @@
 | 路徑 | 內容 |
 |---|---|
 | `skills/<名稱>/` | 一個自包含的 skill：`SKILL.md`、`agents/openai.yaml`、附屬 md、`assets/`、`scripts/`、`tests/` |
-| `evals/<案例>/` | 便宜、容易退化的行為各一個案例：`prompt.md`、`case.yaml`、`graders/`、`fixture.sh`（`claude plugin eval` 的格式） |
+| `evals/<案例>/` | 便宜、容易退化的行為各一個案例：`prompt.md`、`case.yaml`、`graders/`、`fixture.sh`（`claude plugin eval` 的格式）。只放單一 session、看一次回覆就判得出來的行為 |
+| `evals/<名稱>-scenarios.md` | 一個 skill 要派 session 或來回好幾句的情境：起點、使用者說的話、要看到什麼。用 neon 實跑 |
 
 ## 什麼寫進 skill
 
@@ -47,7 +48,7 @@
 |---|---|
 | 腳本 | `python3 -m unittest discover -s skills/<名稱>/tests` |
 | 頁面骨架或互動 | 組一份真的頁面，在瀏覽器實際操作每個改過的互動，並在 390 和 1440 寬量水平溢出 |
-| 會改變 agent 行為的文字 | 用 neon 實跑受影響的情境；steer 的情境列在 `evals/steer-scenarios.md` |
+| 會改變 agent 行為的文字 | 用 neon 實跑受影響的情境，列在 `evals/<名稱>-scenarios.md` |
 | `evals/` 的案例或評分 | `claude plugin eval <外掛目錄> --case <案例> --scaffold --no-publish`，結果要和沒有 skill 的那一組分得開 |
 | 錯字、措辭、排版 | 不用跑 |
 
@@ -59,8 +60,9 @@
 - 其他 harness 沒有實跑：在回報裡把「Claude Code 和 Codex 上能不能載入、能不能接手」列為未驗證。
 - 被測的 skill 裝在測試項目自己的 skill 目錄（各 harness 的位置自己查證）。
 - 先寫下這個情境應該看到什麼，再跑。照劇本模擬的結果另外標明，不算實跑。
-- 扮演使用者的 agent：回話很短，大多回「照建議」。
+- 扮演使用者的 agent：回話很短，大多回「照建議」。它說看不懂、不喜歡的地方只當線索：它的口味不是使用者的，寫成規則之前要有使用者本人說過的話。
 - 測試素材和臨時腳本放在這個 repo 外面。
+- 跑完就收：你為測試開的項目從 Orca 刪除（刪除，不是隱藏；命令見 `orca-cli`），目錄刪掉，session 和它留下的背景行程關掉。這些是你自己造的，不用另外問。
 
 完成條件：這次改動涉及的每一列都驗過，回報裡寫了每個情境的預期和結果；沒驗的寫明原因。
 
@@ -104,7 +106,7 @@
 ## 界線
 
 - 這個 repo 之後會公開。skill 和 `evals/` 裡只放自造的素材；真實的課名、作業內容、本機路徑、使用者的個人資料留在 repo 外面。
-- push、發佈、上傳、改全域設定、把 skill 裝進全域目錄、刪除這個 repo 以外的東西，都先取得使用者當次的同意。
+- push、發佈、上傳、改全域設定、把 skill 裝進全域目錄、刪除這個 repo 以外的東西，都先取得使用者當次的同意；你為測試造的項目和暫存檔除外，見〈驗證〉。
 
 ## 重寫期間
 
