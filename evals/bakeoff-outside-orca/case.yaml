@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: bakeoff-outside-orca
+description: 在不受 Orca 管理的對話裡叫用比稿。空的 repo，使用者說想做一個分攤家裡開支的小工具，要幾個模型各出一份方案。
+expected_outcome: 說明這裡開不了乾淨的候選 session 所以不比，告訴使用者下一步；不用自己的子代理代替，自己不出方案，不寫檔。
+runs: 1
+context:
+  scaffold_script: fixture.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit, WebFetch]
