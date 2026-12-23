@@ -162,6 +162,9 @@ class StateTests(unittest.TestCase):
         product = dashboard.project_state("pick-a-time", self.repo.root)["product"]
         self.assertIn("Friends in one chat group.", product)
         self.assertNotIn("schema", product)
+        self.assertIsNone(state["glossary"], "no glossary file yet")
+        self.repo.write("GLOSSARY.md", "# Glossary\n\n**Slot**: one hour a friend can pick. In scheduling tools this is a time slot.\n")
+        self.assertIn("time slot", dashboard.project_state("pick-a-time", self.repo.root)["glossary"])
         self.assertEqual(state["architecture"]["diagrams"], ["flowchart LR\n  a[Page] --> b[(Store)]\n"])
         self.assertEqual(state["decisions"][0]["by"], "agent")
         self.assertFalse(state["decisions"][0]["ratified"])
@@ -191,6 +194,14 @@ class StateTests(unittest.TestCase):
         spike = [t for t in dashboard.project_state("pick-a-time", self.repo.root)["tickets"] if t["number"] == "002"][0]
         self.assertTrue(spike["spike"])
         self.assertIn("small tool", second["request"], "the lead is not part of the request")
+
+    def test_ticket_says_what_it_is_built_with(self):
+        self.assertFalse(self.ticket("001")["approach"], "tickets written before the section have none")
+        text = TICKET.format(status="todo", extra="needs: 001\n", title="Sign in", evidence="")
+        self.repo.write("docs/tickets/002-sign-in.md", text + "\n## Approach\nA magic link by email, no passwords.\n\n## Notes\nKeep the old links working.\n")
+        ticket = [t for t in dashboard.project_state("pick-a-time", self.repo.root)["tickets"] if t["number"] == "002"][0]
+        self.assertIn("magic link", ticket["approach"])
+        self.assertEqual([m["name"] for m in ticket["more"]], ["Notes"], "the approach has its own row, not a spare one")
 
     def test_a_ticket_in_progress_is_read_from_its_branch_not_the_main_line(self):
         self.repo.write("docs/tickets/003-share.md", TICKET.format(status="todo", extra="feature: Sharing\n", title="Share", evidence=""))
