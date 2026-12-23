@@ -7,7 +7,7 @@
   var WHO = { you: "你定的", together: "一起定的", agent: "agent 定的" };
   var FLAG = { "evidence-stale": "驗收改了，證據還沒重做", "evidence-missing": "完成了但沒有證據", "evidence-commit": "證據對不回 commit",
     "review-missing": "沒有審查紀錄", "review-none": "沒有經過獨立審查", "review-stale": "合併的不是審過的那一版", "merge-missing": "找不到合併紀錄",
-    "ticket-phase": "沒有對到階段", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂" };
+    "ticket-phase": "沒有對到階段", "ticket-kind": "kind 只能寫 spike", "answer-missing": "探完路了但答案沒有記成決定", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂" };
   var SEEN_KEY = "steer-dashboard-seen", THEME_KEY = "steer-dashboard-theme";
 
   // ---------- small helpers
@@ -193,6 +193,7 @@
   }
   function ticketRow(p, t, lead) {
     var note = [], shots = pictures(t);
+    if (t.spike) note.push(h("span", { class: "tag" }, "探路票"));
     if (t.waiting) note.push(h("span", { class: "tag need" }, "等你決定"));
     else if (t.blocked) note.push(h("span", {}, "卡住：" + t.blocked));
     if ((t.status === "doing" || t.status === "review") && t.last) note.push(h("span", {}, "最後動靜 " + ago(t.last)));
@@ -347,11 +348,12 @@
     }
     return h("article", { class: "detail ticket" },
       h("header", { class: "detail-head" }, h("p", { class: "crumb" }, link("/p/" + p.key, null, p.name), " / 票 " + t.number),
-        h("h1", {}, titled(t.title)), t.lead ? h("div", { class: "md lead", html: t.lead }) : null, h("p", { class: "state" + (t.waiting ? " need" : "") }, mark(ticketKind(t), 14), stateWord(t), t.branch ? h("span", { class: "tag" }, "分支 " + t.branch) : null, freshTag(p, t.number)), findings(t.findings)),
+        h("h1", {}, titled(t.title)), t.lead ? h("div", { class: "md lead", html: t.lead }) : null, h("p", { class: "state" + (t.waiting ? " need" : "") }, mark(ticketKind(t), 14), stateWord(t), t.spike ? h("span", { class: "tag" }, "探路票：做完得到的是答案，不是功能") : null, t.branch ? h("span", { class: "tag" }, "分支 " + t.branch) : null, freshTag(p, t.number)), findings(t.findings)),
       t.raw ? row("原文", raw(t.raw), "bad") : null,
       waiting.length ? row("等你決定", waiting.map(function (w) { return h("p", { html: w.html }); }), "need") : null,
       row("你的原話", t.request ? h("div", { class: "md quote", html: t.request }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
-      row("做完的樣子", t.done ? h("div", { class: "md", html: t.done }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
+      row(t.spike ? "怎樣算有答案" : "做完的樣子", t.done ? h("div", { class: "md", html: t.done }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
+      t.spike && decisions.length ? row("答案", decisions.map(function (d) { return decisionItem(d); })) : null,
       t.risk ? row("要小心", h("p", { html: t.risk }), "care") : null,
       before.length || after.length ? row("前後的票", [chain("要先做完", before), chain("做完才能開始", after)]) : null,
       trying.length ? row("現在可以試", trying.map(function (x) { return h("p", { html: x.html }); })) : null,
@@ -359,10 +361,10 @@
         return h("li", {}, link("/p/" + p.key + "/c/" + c.sha.slice(0, 12), "sha", c.sha.slice(0, 7)), h("span", { class: "subject" }, c.subject), h("time", {}, day(c.time)));
       })) : h("p", { class: "missing" }, "還沒有 commit")),
       commits.length ? row("實際改了什麼", changedFiles(p, commits)) : null,
-      row("驗收的證據", t.evidence ? [t.evidence.indexOf("<figure>") !== -1 ? h("p", { class: "more" }, "點圖看原尺寸。") : null, h("div", { class: "md evidence", html: t.evidence })] : h("p", { class: "missing" }, mark("warn", 12), t.status === "done" ? "完成了但沒有留證據" : "做完才會有")),
+      row(t.spike ? "答案的依據" : "驗收的證據", t.evidence ? [t.evidence.indexOf("<figure>") !== -1 ? h("p", { class: "more" }, "點圖看原尺寸。") : null, h("div", { class: "md evidence", html: t.evidence })] : h("p", { class: "missing" }, mark("warn", 12), t.status === "done" ? "完成了但沒有留證據" : "做完才會有")),
       t.reviewed ? row("獨立審查", h("p", {}, t.reviewed === "no" ? [mark("warn", 12), " 沒有經過獨立審查"] : ["核准的版本：", commitOf(p, t.reviewed) ? link("/p/" + p.key + "/c/" + t.reviewed.slice(0, 12), "sha", t.reviewed.slice(0, 7)) : t.reviewed.slice(0, 7)])) : null,
       t.more.map(function (m) { return row(m.name, h("div", { class: "md", html: m.html })); }),
-      decisions.length ? row("相關的決定", decisions.map(function (d) { return decisionItem(d); })) : null);
+      decisions.length && !t.spike ? row("相關的決定", decisions.map(function (d) { return decisionItem(d); })) : null);
   }
   // What a ticket really changed: its merge compared with the main line, else its branch commits added up.
   function changedFiles(p, commits) {

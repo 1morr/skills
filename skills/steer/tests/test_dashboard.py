@@ -179,7 +179,7 @@ class StateTests(unittest.TestCase):
 
     def test_ticket_says_what_it_is_for_what_it_needs_and_what_to_watch(self):
         plain = self.ticket("001")
-        self.assertEqual((plain["lead"], plain["needs"], plain["risk"]), ("", [], None))
+        self.assertEqual((plain["lead"], plain["needs"], plain["risk"], plain["spike"]), ("", [], None, False))
         text = TICKET.format(status="todo", extra="needs: 001\nrisk: changes how saved times are stored; old ones must survive\n",
                              title="Sign in", evidence="")
         self.repo.write("docs/tickets/002-sign-in.md", text.replace("# Sign in\n", "# Sign in\n\nAfter this, friends keep their picks.\n"))
@@ -187,6 +187,9 @@ class StateTests(unittest.TestCase):
         self.assertIn("friends keep their picks", second["lead"])
         self.assertEqual(second["needs"], ["001"])
         self.assertIn("old ones must survive", second["risk"])
+        self.repo.write("docs/tickets/002-sign-in.md", text.replace("needs: 001\n", "needs: 001\nkind: spike\n"))
+        spike = [t for t in dashboard.project_state("pick-a-time", self.repo.root)["tickets"] if t["number"] == "002"][0]
+        self.assertTrue(spike["spike"])
         self.assertIn("small tool", second["request"], "the lead is not part of the request")
 
     def test_a_ticket_in_progress_is_read_from_its_branch_not_the_main_line(self):

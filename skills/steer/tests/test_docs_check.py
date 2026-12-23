@@ -126,6 +126,22 @@ class FormatTests(Base):
                          ["needs 009, which is not a ticket", "needs names the ticket itself"])
         self.assertEqual(self.repo.codes("error"), [], "a wrong number is missing data, not an unreadable file")
 
+    def test_a_finished_spike_needs_a_decision_that_names_it(self):
+        self.repo.write("docs/tickets/001-pick-a-time.md", ticket(extra="kind: spike\n"))
+        self.assertEqual(self.repo.codes(), [], "an open spike owes nothing yet")
+        self.repo.write("docs/tickets/001-pick-a-time.md", ticket(status="done", extra="kind: spike\nreviewed: no\n"))
+        self.assertIn("answer-missing", self.repo.codes("warn"))
+        self.repo.write("docs/decisions/0001-use-rules.md",
+                        "---\nstatus: accepted\ndecided-by: together\nticket: 1\n---\n# Use rules\n\nWhy.\n")
+        self.assertNotIn("answer-missing", self.repo.codes())
+        self.repo.write("docs/tickets/003-share.md", ticket(status="done", extra="reviewed: no\n"))
+        self.assertNotIn("answer-missing", self.repo.codes(), "an ordinary ticket owes no decision")
+
+    def test_unknown_kind_warns_with_its_line(self):
+        self.repo.write("docs/tickets/001-pick-a-time.md", ticket(extra="kind: research\n"))
+        project = docs_check.Project(self.repo.root)
+        self.assertEqual([(f.level, f.code, f.line) for f in project.findings], [("warn", "ticket-kind", 4)])
+
     def test_unknown_status_is_an_error_with_its_line(self):
         self.repo.write("docs/tickets/001-pick-a-time.md", ticket(status="wip"))
         project = docs_check.Project(self.repo.root)

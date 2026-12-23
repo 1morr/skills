@@ -340,6 +340,7 @@ def project_state(key, root):
         tickets.append({
             "number": doc.number, "title": doc.title or doc.path, "status": stage,
             "feature": feature if isinstance(feature, str) and feature else None,
+            "spike": doc.meta.get("kind") == "spike",
             "phase": doc.meta.get("phase"), "blocked": doc.meta.get("blocked"), "reviewed": doc.meta.get("reviewed"),
             "waiting": doc.number in waiting_refs, "path": doc.path, "afterFact": "after-the-fact" in doc.flags,
             "lead": render(doc.intro(), link), "needs": docs_check.needs_of(doc),

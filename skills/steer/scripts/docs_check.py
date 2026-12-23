@@ -27,7 +27,7 @@ ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時�
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
   docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try 可有可無）
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
-  docs/tickets/NNN-slug.md     檔頭：status、phase、feature、reviewed、blocked、needs、risk
+  docs/tickets/NNN-slug.md     檔頭：status、phase、feature、reviewed、blocked、needs、risk、kind（只有 spike）
                                標題：# <票名>（它下面第一段是給用戶看的說明）、## Request、## Done when、## Evidence
   docs/decisions/NNNN-slug.md  檔頭：status、decided-by、ratified、ticket、feature、superseded-by
                                標題：# <決定的名稱>
@@ -39,6 +39,8 @@ import subprocess
 import sys
 
 TICKET_STATUSES = ("todo", "doing", "review", "done", "dropped")
+# A ticket without "kind" builds something the user can try; a spike only finds an answer.
+TICKET_KINDS = ("spike",)
 DECISION_STATUSES = ("accepted", "superseded")
 DECIDED_BY = ("you", "together", "agent")
 STATUS_SECTIONS = ("Next", "Waiting on you", "Unverified")
@@ -470,6 +472,10 @@ class Project(object):
                           doc.meta_lines.get("phase"), doc=doc)
             elif phase is None and status in TICKET_STATUSES and status != "dropped":
                 self._add("warn", path, "no phase", "ticket-phase", doc=doc)
+            kind = doc.meta.get("kind")
+            if kind is not None and kind not in TICKET_KINDS:
+                self._add("warn", path, 'kind "%s" is not one of %s' % (kind, ", ".join(TICKET_KINDS)), "ticket-kind",
+                          doc.meta_lines.get("kind"), doc=doc)
             if status in ("review", "done"):
                 self._check_finished(doc, status, merges)
 
@@ -592,6 +598,11 @@ class Project(object):
                 elif str(target).zfill(4) not in decisions:
                     self._add("warn", doc.path, "superseded-by %s does not exist" % target, "ref",
                               doc.meta_lines.get("superseded-by"), doc=doc)
+        answered = set(str(doc.meta["ticket"]).zfill(3) for doc in self.decisions if doc.meta.get("ticket") is not None)
+        for doc in self.tickets:
+            if doc.meta.get("kind") == "spike" and doc.meta.get("status") == "done" and doc.number not in answered:
+                self._add("warn", doc.path, 'spike is done but no decision has "ticket: %s"' % doc.number,
+                          "answer-missing", doc=doc)
         if self.status is not None:
             for item in waiting_items(self.status):
                 if item["ref"] and item["ref"] not in tickets and item["ref"] not in decisions:
