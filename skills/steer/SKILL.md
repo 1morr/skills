@@ -22,7 +22,7 @@ disable-model-invocation: true
 ## 模式
 
 - 從叫用起，這段對話一直是 steer 模式，直到使用者說離開。上下文被壓縮後，前文或摘要提到 steer，就重讀這份檔和項目的 `docs/STATUS.md` 再接下去。
-- repo 裡不出現 steer 這個字，也不留任何會自動觸發它的東西：沒裝這個 skill 的協作者和他們的 agent 要照常工作。既有的 `AGENTS.md` 保留原文，只在結尾追加項目事實（怎麼啟動、怎麼檢查）。使用者個人的偏好只留在對話裡。
+- repo 裡不出現 steer 這個字，也不留任何會自動觸發它的東西：沒裝這個 skill 的協作者和他們的 agent 要照常工作。`AGENTS.md` 只寫項目事實（見 [`docs.md`](docs.md) 的〈AGENTS.md〉）。使用者個人的偏好只留在對話裡。
 
 ## 每次叫用，先看是哪一種
 

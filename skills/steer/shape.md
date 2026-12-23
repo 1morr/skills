@@ -46,6 +46,6 @@
 
 ## 寫進 repo
 
-他同意流程、確認票單之後，照 [`docs.md`](docs.md) 一次建好：`README.md`、`docs/STATUS.md`、`docs/ROADMAP.md`、`docs/ARCHITECTURE.md`、`docs/WORKFLOW.md`、票、到目前為止的決定（包含你自己定、等他追認的）。檢查器沒有 error 才 commit。
+他同意流程、確認票單之後，照 [`docs.md`](docs.md) 一次建好：`README.md`、`AGENTS.md`、`docs/STATUS.md`、`docs/ROADMAP.md`、`docs/ARCHITECTURE.md`、`docs/WORKFLOW.md`、票、到目前為止的決定（包含你自己定、等他追認的）。檢查器沒有 error 才 commit。
 
 最後告訴他下一步和可以直接說的那一句，例如「做第 1 階段的票」。
