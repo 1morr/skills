@@ -1,0 +1,5 @@
+interface:
+  display_name: "bakeoff"
+  short_description: "幾個模型各出一份方案，匿名對照由你挑"
+policy:
+  allow_implicit_invocation: false
