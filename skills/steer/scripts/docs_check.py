@@ -28,7 +28,7 @@ ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時�
   docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try 可有可無）
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
   docs/tickets/NNN-slug.md     檔頭：status、phase、feature、reviewed、blocked、needs、risk
-                               標題：# <票名>（它下面第一段是給使用者看的說明）、## Request、## Done when、## Evidence
+                               標題：# <票名>（它下面第一段是給用戶看的說明）、## Request、## Done when、## Evidence
   docs/decisions/NNNN-slug.md  檔頭：status、decided-by、ratified、ticket、feature、superseded-by
                                標題：# <決定的名稱>
 """
