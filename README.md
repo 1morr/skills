@@ -1,6 +1,6 @@
 # skills-rewrite
 
-從零重寫的 `1morr` skills。目前有 `steer` 和 `before-after`，都只能手動叫用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
+從零重寫的 `1morr` skills。目前有 `steer`、`before-after` 和 `bakeoff`，都只能手動叫用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
 
 ## 安裝
 
@@ -11,9 +11,11 @@ ln -s "$PWD/skills/steer" ~/.agents/skills/steer
 ln -s "$PWD/skills/before-after" ~/.agents/skills/before-after
 ln -s ../../.agents/skills/steer ~/.claude/skills/steer
 ln -s ../../.agents/skills/before-after ~/.claude/skills/before-after
+ln -s "$PWD/skills/bakeoff" ~/.agents/skills/bakeoff
+ln -s ../../.agents/skills/bakeoff ~/.claude/skills/bakeoff
 ```
 
-裝完開新的對話。Claude Code 和 Antigravity 用 `/steer`，Codex 用 `$steer`。刪掉這四個連結就是卸載。
+裝完開新的對話。Claude Code 和 Antigravity 用 `/steer`，Codex 用 `$steer`。刪掉這些連結就是卸載。
 
 ## steer
 
@@ -83,3 +85,20 @@ dashboard 在 `http://127.0.0.1:4777/`，大腦開工時會自己啟動。它只
 | 指定兩個檔或兩個版本 | 直接說是哪兩個 |
 
 它會回你頁面的完整路徑。頁面裡用上一處、下一處逐個看，可以切換合併和並排。
+
+## bakeoff
+
+動手之前，把同一句話交給幾個模型各出一份方案，回來並排成一份對照，由你挑。每個候選收到的是你的原話，一字不改，彼此看不到；對照裡各份只叫 A、B、C，你問了或挑定了才說哪一份是誰寫的。對話要開在 Orca 裡，因為每個候選是 Orca 另外開的 session。
+
+| 你想做的事 | 說 |
+|---|---|
+| 新的想法先比稿 | `/bakeoff 我想做一個跟室友分攤家裡開支的小工具` |
+| 既有項目加功能 | 在那個項目裡 `/bakeoff 我想加離線也能用的功能，怎樣做最好？` |
+| 指定派誰 | `/bakeoff ……用 neon、opus 和 codex 各出一份` |
+| 在 steer 的對話裡先比稿 | `/bakeoff 這個功能先比稿，再切票` |
+| 看是誰寫的 | `哪份是誰的？` |
+| 挑定 | `照 B 做，但登入那部分用 C 的` |
+
+沒指定派誰時，它先用一句話說要派哪幾個、各用哪一家的額度，等你回覆才派；指定了就直接開始。預設三份，每一家各一個。
+
+對照寫在對話裡：各份都一樣的地方、只有一份提到的事（查過來源）、每個不同點一題並附建議。每份方案的全文和你挑定後的定案存在 `~/bakeoff/<日期-時間>/`。它不動你的項目；在 steer 管的項目裡，挑定之後由 steer 接著切票。

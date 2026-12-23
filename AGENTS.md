@@ -1,6 +1,6 @@
 # skills-rewrite
 
-從零重寫 `1morr` 的四個手動叫用 skill：`before-after`、`coursework`、`tutor`、`steer`。寫完併回公開的 `1morr/skills` repo。
+從零重寫 `1morr` 的四個手動叫用 skill：`before-after`、`coursework`、`tutor`、`steer`。寫完併回公開的 `1morr/skills` repo。另外新增的 `bakeoff` 照同樣的規則。
 
 每個 skill 要做什麼，寫在使用者貼進對話的任務書裡。這份檔是新增和修改任何 skill 都要照的規則；任務書和它不一致時照任務書，並告訴使用者。
 
