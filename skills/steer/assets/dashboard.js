@@ -353,7 +353,7 @@
       waiting.length ? row("等你決定", waiting.map(function (w) { return h("p", { html: w.html }); }), "need") : null,
       row("你的原話", t.request ? h("div", { class: "md quote", html: t.request }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
       row(t.spike ? "怎樣算有答案" : "做完的樣子", t.done ? h("div", { class: "md", html: t.done }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
-      t.approach ? row("用什麼做", h("div", { class: "md", html: t.approach })) : null,
+      t.approach ? row("怎麼做", h("div", { class: "md", html: t.approach })) : null,
       t.references ? row("參考", h("div", { class: "md", html: t.references })) : null,
       t.spike && decisions.length ? row("答案", decisions.map(function (d) { return decisionItem(d); })) : null,
       t.risk ? row("要小心", h("p", { html: t.risk }), "care") : null,
@@ -515,6 +515,59 @@
     return h("article", { class: "detail" }, doc.diagrams.length ? doc.diagrams.map(flowchart) : h("p", { class: "missing" }, mark("warn", 12), noDiagram),
       h("div", { class: "md", html: doc.html }));
   }
+  // One page for "what is this project": how it is put together, how far along it is, what was decided, what is still unchecked.
+  function overviewPage(p) {
+    var live = p.decisions.filter(function (d) { return d.status !== "superseded"; }), a = p.architecture;
+    var phases = p.phases.map(function (ph) {
+      var list = p.tickets.filter(function (t) { return String(t.phase) === String(ph.number) && t.status !== "dropped"; });
+      var done = list.filter(function (t) { return t.status === "done"; }).length;
+      return h("li", {}, h("p", {}, h("span", { class: "num" }, ph.number + ". "), h("strong", {}, ph.name), h("span", { class: "more" }, list.length ? "　" + done + " / " + list.length + " 張票完成" : "　還沒有切票")),
+        ph.html ? h("div", { class: "md", html: ph.html }) : null);
+    });
+    return h("article", { class: "detail overview" },
+      row("怎麼組成", a ? [a.diagrams.slice(0, 1).map(flowchart), h("div", { class: "md", html: a.html })] : h("p", { class: "missing" }, mark("warn", 12), "這個項目沒有架構檔（docs/ARCHITECTURE.md）。")),
+      row("做到哪裡", [phases.length ? h("ol", { class: "phase-list" }, phases) : h("p", { class: "missing" }, "路線圖裡沒有階段。"), p.next ? h("div", { class: "md", html: p.next }) : null]),
+      row("定了什麼", live.length ? folded(live.map(function (d) { return decisionItem(d); }), "決定") : h("p", { class: "missing" }, "還沒有記下任何決定。")),
+      p.unverified.length ? row("還沒驗證", h("div", { class: "md" }, h("ul", {}, p.unverified.map(function (u) { return h("li", { html: u }); })))) : null,
+      h("p", { class: "more" }, p.product ? [link("/p/" + p.key + "/product", "ref", "產品說明"), "　"] : null, p.glossary ? [link("/p/" + p.key + "/glossary", "ref", "詞彙"), "　"] : null, p.research ? link("/p/" + p.key + "/research", "ref", "動手前的調查") : null));
+  }
+  // Words the glossary explains get a dotted underline, once per block of text; pointing at one or tapping it shows the explanation.
+  function hints(root, r) {
+    var terms = r.p && r.p.terms, names = [], owner = {};
+    S.terms = terms || [];
+    if (!terms || !terms.length || r.view === "glossary") return;
+    terms.forEach(function (t, i) { t.names.forEach(function (n) { var k = n.toLowerCase(); if (owner[k] === undefined) { owner[k] = i; names.push(n); } }); });
+    names.sort(function (x, y) { return y.length - x.length; });
+    var re = new RegExp(names.map(function (n) { return n.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"); }).join("|"), "gi");
+    Array.prototype.forEach.call(root.querySelectorAll(".md"), function (box) {
+      if (box.parentNode.closest(".md")) return;
+      var seen = {}, walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null), nodes = [], n;
+      while ((n = walker.nextNode())) if (!n.parentNode.closest("a, code, pre, h1, h2, h3, h4, abbr, svg, summary")) nodes.push(n);
+      nodes.forEach(function (node) {
+        var text = node.nodeValue, out = [], last = 0, m, id, word;
+        re.lastIndex = 0;
+        while ((m = re.exec(text))) {
+          word = m[0]; id = owner[word.toLowerCase()];
+          if (seen[id] || (/^[\x20-\x7e]+$/.test(word) && (/[A-Za-z0-9]/.test(text.charAt(m.index - 1)) || /[A-Za-z0-9]/.test(text.charAt(m.index + word.length))))) continue;
+          seen[id] = true; out.push(text.slice(last, m.index), h("abbr", { class: "term", tabindex: "0", "data-term": id }, word)); last = m.index + word.length;
+        }
+        if (!out.length) return;
+        out.push(text.slice(last));
+        var frag = document.createDocumentFragment(); add(frag, out); node.parentNode.replaceChild(frag, node);
+      });
+    });
+  }
+  function tip() { return document.getElementById("term-tip"); }
+  function hideTip() { var t = tip(); if (t) { t.hidden = true; t.removeAttribute("data-for"); } }
+  function showTip(el, pinned) {
+    var term = (S.terms || [])[Number(el.getAttribute("data-term"))], t = tip(), box, left;
+    if (!term) return;
+    if (!t) { t = h("div", { id: "term-tip", class: "term-tip", role: "tooltip" }); document.body.appendChild(t); }
+    t.textContent = ""; add(t, [h("strong", {}, term.names.join(" / ")), h("p", {}, term.text)]);
+    t.hidden = false; t.setAttribute("data-for", el.getAttribute("data-term")); if (pinned) t.setAttribute("data-pinned", "1"); else t.removeAttribute("data-pinned");
+    box = el.getBoundingClientRect(); left = Math.max(8, Math.min(box.left, document.documentElement.clientWidth - t.offsetWidth - 8));
+    t.style.left = (left + window.scrollX) + "px"; t.style.top = (box.bottom + window.scrollY + 6) + "px";
+  }
   function architecturePage(p) { return drawnPage(p.architecture, "這個項目沒有架構檔（docs/ARCHITECTURE.md）。", "架構檔裡沒有圖。"); }
   function workflowPage(p) { return drawnPage(p.workflow, "這個項目沒有寫流程（docs/WORKFLOW.md）。", "流程檔裡沒有圖。"); }
   // What can be tried right now. It never holds work up, so it sits apart from the things waiting on the owner.
@@ -652,7 +705,7 @@
   function tabs(r) {
     var p = r.p, on = function (v) { return r.view === v || (v === "progress" && r.view === "ticket") || (v === "graph" && r.view === "commit") ? "page" : null; };
     var tab = function (view, label) { return h("a", { href: "#/p/" + p.key + (view === "progress" ? "" : "/" + view), "aria-current": on(view) }, label); };
-    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), p.tickets.some(function (t) { return t.feature; }) ? tab("features", "功能") : null, p.product ? tab("product", "產品") : null, tab("architecture", "架構"), p.glossary ? tab("glossary", "詞彙") : null, p.research ? tab("research", "調查") : null, tab("workflow", "流程"),
+    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), tab("overview", "總覽"), p.tickets.some(function (t) { return t.feature; }) ? tab("features", "功能") : null, p.product ? tab("product", "產品") : null, tab("architecture", "架構"), p.glossary ? tab("glossary", "詞彙") : null, p.research ? tab("research", "調查") : null, tab("workflow", "流程"),
       tab("decisions", "決定" + (pendingDecisions(p).length ? "（" + pendingDecisions(p).length + "）" : "")), tab("changelog", "變更紀錄"), tab("retros", "回顧"), tab("graph", "commit 圖")));
   }
   function page(r) {
@@ -672,6 +725,7 @@
     else if (r.view === "changelog") body = docPage(r.p.changelog, "還沒有變更紀錄。");
     else if (r.view === "features") body = featuresPage(r.p);
     else if (r.view === "product") body = docPage(r.p.product, "這個項目沒有產品說明（PRODUCT.md）。");
+    else if (r.view === "overview") body = overviewPage(r.p);
     else if (r.view === "glossary") body = docPage(r.p.glossary, "這個項目沒有詞彙表（GLOSSARY.md）。");
     else if (r.view === "research") body = docPage(r.p.research, "這個項目沒有調查紀錄（docs/RESEARCH.md）。");
     else if (r.view === "workflow") body = workflowPage(r.p);
@@ -688,7 +742,7 @@
     var app = document.getElementById("app"), y = window.scrollY, same = lastRoute === location.hash;
     var openDetails = same ? Array.prototype.map.call(app.querySelectorAll("details"), function (d) { return d.open; }) : null;
     var openFiles = same ? Array.prototype.map.call(app.querySelectorAll(".file-diff"), function (d) { return !d.hasAttribute("hidden"); }) : null;
-    app.textContent = ""; add(app, page(route()));
+    app.textContent = ""; add(app, page(route())); hideTip(); hints(app, route());
     if (openDetails) Array.prototype.forEach.call(app.querySelectorAll("details"), function (d, i) { if (openDetails[i]) d.open = true; });
     if (openFiles && openFiles.some(Boolean)) setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll("button.file"), function (b, i) { if (openFiles[i]) b.click(); }); }, 60);
     window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
@@ -710,8 +764,16 @@
   document.addEventListener("click", function (e) {
     var open = document.querySelector("details.switch[open]");
     if (open && !open.contains(e.target)) open.removeAttribute("open");
+    var term = e.target.closest ? e.target.closest(".term") : null, t = tip();
+    if (term) { if (t && !t.hidden && t.getAttribute("data-pinned") && t.getAttribute("data-for") === term.getAttribute("data-term")) hideTip(); else showTip(term, true); }
+    else if (t && !t.contains(e.target)) hideTip();
   });
+  document.addEventListener("mouseover", function (e) { var term = e.target.closest ? e.target.closest(".term") : null, t = tip(); if (term && !(t && !t.hidden && t.getAttribute("data-pinned"))) showTip(term, false); });
+  document.addEventListener("mouseout", function (e) { var t = tip(); if (e.target.closest && e.target.closest(".term") && t && !t.getAttribute("data-pinned")) hideTip(); });
+  document.addEventListener("focusin", function (e) { if (e.target.classList && e.target.classList.contains("term")) showTip(e.target, false); });
+  document.addEventListener("focusout", function (e) { var t = tip(); if (e.target.classList && e.target.classList.contains("term") && t && !t.getAttribute("data-pinned")) hideTip(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideTip(); });
   var resizing = null;
-  window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture" || route().view === "workflow") draw(true); }, 200); });
+  window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture" || route().view === "workflow" || route().view === "overview") draw(true); }, 200); });
   poll(); setInterval(poll, 4000);
 })();

@@ -205,6 +205,45 @@ def read(root, relative):
         return None
 
 
+def glossary_terms(text):
+    """The words a glossary explains, for the page to hint at wherever they appear.
+
+    An entry is a "## Word" heading followed by its text, or a paragraph that
+    starts with "**Word**：". A word may carry other names in brackets:
+    "全文檢索（Full-Text Search / BM25）" answers to all three. Returns
+    [{"names": [...], "text": "..."}]; the text stops before any list of
+    names not to use.
+    """
+    terms = []
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()]
+    index = 0
+    while index < len(blocks):
+        lines = blocks[index].splitlines()
+        index += 1
+        heading = re.match(r"^#{2,4}\s+(.+?)\s*$", lines[0])
+        bold = re.match(r"^\*\*(.+?)\*\*\s*[：:]\s*(.*)$", blocks[index - 1], re.S)
+        if heading:
+            name, body = heading.group(1), " ".join(lines[1:])
+            if not body and index < len(blocks) and not blocks[index].startswith("#"):
+                body = blocks[index]
+                index += 1
+        elif bold:
+            name, body = bold.group(1), bold.group(2)
+        else:
+            continue
+        name = name.replace("`", "").replace("*", "")
+        names = []
+        for part in re.split(r"[（(）)/／、]", name):
+            part = part.strip()
+            if len(part) >= 2 and part not in names:
+                names.append(part)
+        body = re.split(r"不要用|不要叫|不要稱", body)[0]
+        body = re.sub(r"\s+", " ", re.sub(r"[`*]", "", body)).strip()
+        if names and body:
+            terms.append({"names": names, "text": body[:240]})
+    return terms
+
+
 def body_of(doc):
     """A doc's Markdown without front matter and without its title line."""
     text = doc.text
@@ -394,12 +433,13 @@ def project_state(key, root):
         "waiting": [{"ref": w["ref"], "html": inline(w["text"].replace("\n", " "), doc_link)} for w in waiting],
         "unverified": [inline(x.replace("\n", " "), doc_link) for x in
                        docs_check.bullet_items(status.section("Unverified") if status else "")],
-        "phases": project.phases, "tickets": tickets, "decisions": decisions, "retros": retros,
+        "phases": [dict(ph, html=render(ph["text"], doc_link)) for ph in project.phases], "tickets": tickets, "decisions": decisions, "retros": retros,
         "changelog": render(body_of(docs_check.Doc("", read(root, "CHANGELOG.md") or "")), linker(key, root, "")),
         "try": [{"ref": t["ref"], "html": inline(t["text"].replace("\n", " "), doc_link)} for t in trying],
         "product": None if product is None else render(
             re.sub(r"<!--.*?-->", "", body_of(docs_check.Doc("", product)), flags=re.S), linker(key, root, "")),
         "glossary": None if glossary is None else render(body_of(docs_check.Doc("", glossary)), linker(key, root, "")),
+        "terms": glossary_terms(glossary) if glossary else [],
         "research": None if research is None else render(body_of(docs_check.Doc("", research)), doc_link),
         "workflow": None if flow is None else {
             "diagrams": re.findall(r"```mermaid\n(.*?)```", flow, re.S),

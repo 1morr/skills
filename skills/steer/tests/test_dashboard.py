@@ -166,12 +166,26 @@ class StateTests(unittest.TestCase):
         self.repo.write("GLOSSARY.md", "# Glossary\n\n**Slot**: one hour a friend can pick. In scheduling tools this is a time slot.\n")
         self.assertIn("time slot", dashboard.project_state("pick-a-time", self.repo.root)["glossary"])
         self.assertIsNone(state["research"], "no research file yet")
+        self.assertEqual(state["terms"], [], "no glossary, no words to hint at")
+        self.assertIn("html", state["phases"][0])
         self.repo.write("docs/RESEARCH.md", "# Research\n\n- [Other pickers](https://example.com/pickers) all ask friends to sign up.\n")
         self.assertIn("ask friends to sign up", dashboard.project_state("pick-a-time", self.repo.root)["research"])
         self.assertEqual(state["architecture"]["diagrams"], ["flowchart LR\n  a[Page] --> b[(Store)]\n"])
         self.assertEqual(state["decisions"][0]["by"], "agent")
         self.assertFalse(state["decisions"][0]["ratified"])
         self.assertEqual(state["findings"], [])
+
+    def test_glossary_words_are_found_in_both_ways_of_writing_an_entry(self):
+        text = ("# Glossary\n\nWords used here.\n\n"
+                "## 全文檢索（Full-Text Search / BM25）\n按字詞出現的次數排名。\n不要用的別名：關鍵字引擎。\n\n"
+                "**lattice**：一串字母的所有可能切法。不要叫：格子。\n\n"
+                "**月記**\uff1a按月份一篇的筆記。\n")
+        terms = dashboard.glossary_terms(text)
+        self.assertEqual([t["names"] for t in terms], [[u"全文檢索", "Full-Text Search", "BM25"], ["lattice"], [u"月記"]])
+        self.assertEqual(terms[0]["text"], u"按字詞出現的次數排名。")
+        self.assertEqual(terms[1]["text"], u"一串字母的所有可能切法。")
+        self.repo.write("GLOSSARY.md", text)
+        self.assertEqual(len(dashboard.project_state("pick-a-time", self.repo.root)["terms"]), 3)
 
     def test_ticket_knows_its_commits_evidence_and_branch(self):
         done, waiting = self.ticket("001"), self.ticket("002")

@@ -334,3 +334,11 @@ caption .hint { margin: 2px 0 2px; } .next-box > .hint { margin-top: 6px; }
 .feature > h2 .f-state { font-size: var(--small); font-weight: 400; color: var(--soft); }
 .f-ticket + .f-ticket { margin-top: 10px; }
 .f-lead { color: var(--soft); margin: 2px 0 0 calc(12px + .45em); max-width: 76ch; }
+
+/* Words the glossary explains, and the note that says what they mean. */
+.term { text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; cursor: help; }
+.term-tip { position: absolute; z-index: 30; max-width: min(360px, calc(100vw - 16px)); padding: 8px 10px; background: var(--paper); color: var(--ink); border: 1px solid var(--line-strong); font-size: var(--small); line-height: 1.5; }
+.term-tip[hidden] { display: none; }
+.term-tip strong { display: block; }
+.phase-list > li + li { margin-top: .9em; }
+.phase-list .md { color: var(--soft); max-width: 80ch; }
