@@ -13,6 +13,7 @@
 | `skills/<名稱>/` | 一個自包含的 skill：`SKILL.md`、`agents/openai.yaml`、附屬 md、`assets/`、`scripts/`、`tests/` |
 | `evals/<案例>/` | 便宜、容易退化的行為各一個案例：`prompt.md`、`case.yaml`、`graders/`、`fixture.sh`（`claude plugin eval` 的格式）。只放單一 session、看一次回覆就判得出來的行為 |
 | `evals/<名稱>-scenarios.md` | 一個 skill 要派 session 或來回好幾句的情境：起點、使用者說的話、要看到什麼。用 neon 實跑 |
+| `evals/lab/` | 跑上面那些情境的工具：造測試項目、開 session、扮使用者說話、讀 agent 留下的紀錄、收拾；`fixtures/` 是造起點材料的腳本。用法在各檔開頭 |
 
 ## 什麼寫進 skill
 
@@ -56,13 +57,14 @@
 
 用 neon 實跑的做法：
 
-- 所有角色都用 Antigravity 的 neon，思考等級 medium（`agy --effort medium`），各自開在 Orca 的子 session：被測的 agent、扮演使用者的 agent，以及「換一個 harness 接手」這類情境裡接手的那個 agent（開一個全新的 neon 對話）。
-- 其他 harness 沒有實跑：在回報裡把「Claude Code 和 Codex 上能不能載入、能不能接手」列為未驗證。
-- 被測的 skill 裝在測試項目自己的 skill 目錄（各 harness 的位置自己查證）。
+- 被測的 agent、它派出去的 worker 和審查者，以及「換一個 harness 接手」這類情境裡接手的那個 agent，都用 Antigravity 的 neon，思考等級 medium，各自是 Orca 開的 session（`evals/lab/start.sh`）。
+- 問題只在別的 harness 出現，或使用者真的在用的是它時，可以用那個 harness 跑：有的錯 neon 不會犯（例如把行內的詞換成自創的說法只在 Claude Code 出現）。這會用使用者的額度，在回報裡說用了哪個模型、跑了幾次。沒跑的 harness 照舊列為未驗證。
+- 被測的 skill 裝在測試項目自己的 skill 目錄（`evals/lab/new.sh`）。Claude Code 裡個人 skill 會蓋過項目裡同名的那一份，所以它另裝一份改了名的（`<名稱>-t`），用 `/<名稱>-t` 叫用；用原名叫到的是全域裝的那一版。
+- 同時最多開兩個 session，被測的 agent 派出去的 worker 和審查者也算：使用者的電腦還在用。
 - 先寫下這個情境應該看到什麼，再跑。照劇本模擬的結果另外標明，不算實跑。
-- 扮演使用者的 agent：回話很短，大多回「照建議」。它說看不懂、不喜歡的地方只當線索：它的口味不是使用者的，寫成規則之前要有使用者本人說過的話。
-- 測試素材和臨時腳本放在這個 repo 外面。
-- 跑完就收：你為測試開的項目從 Orca 刪除（刪除，不是隱藏；命令見 `orca-cli`），目錄刪掉，session 和它留下的背景行程關掉。這些是你自己造的，不用另外問。
+- 使用者由你照情境表裡的話扮（`evals/lab/chat.py`）：回話很短，表裡沒有的問題回「照建議」，只有他知道的事照表答。他聽得懂技術用語。你覺得哪裡不順只當線索：寫成規則之前要有使用者本人說過的話，或一次重現得了的錯。
+- 工具和造材料的腳本在 `evals/lab/`。測試項目、跑出來的回覆、預期和結果的紀錄放在 repo 外面（`$STEER_LAB`）：裡面有本機路徑和使用者說過的話。
+- 跑完就收（`evals/lab/clean.sh`）：你為測試開的項目從 Orca 刪除（刪除，不是隱藏），目錄刪掉，session 和它留下的背景行程關掉；測試在 repo 以外留下的東西（家目錄裡的連結、資料夾）也刪掉。這些是你自己造的，不用另外問。刪 repo 以外的目錄時，路徑寫死，或由檢查過的名字組成：一個空的變數會讓 `rm -rf` 刪到別的地方。
 
 完成條件：這次改動涉及的每一列都驗過，回報裡寫了每個情境的預期和結果；沒驗的寫明原因。
 
