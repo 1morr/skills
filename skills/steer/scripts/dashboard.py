@@ -208,30 +208,47 @@ def read(root, relative):
 def glossary_terms(text):
     """The words a glossary explains, for the page to hint at wherever they appear.
 
-    An entry is a "## Word" heading followed by its text, or a paragraph that
-    starts with "**Word**：". A word may carry other names in brackets:
+    An entry is a "## Word" heading followed by its text, a paragraph or list
+    item that starts with "**Word**：", or a table row whose first cell is the
+    word and second its meaning. A word may carry other names in brackets:
     "全文檢索（Full-Text Search / BM25）" answers to all three. Returns
     [{"names": [...], "text": "..."}]; the text stops before any list of
     names not to use.
     """
     terms = []
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()]
+    lines = []
+    for line in text.splitlines():
+        item = re.match(r"^\s*[-*+]\s+(\*\*.+)$", line)
+        if item:
+            lines += ["", item.group(1), ""]
+        elif line.lstrip().startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if all(re.match(r"^:?-{2,}:?$", c) for c in cells):
+                if lines and lines[-1] == "" and len(lines) > 1 and lines[-2].startswith("**"):
+                    del lines[-2:]
+            elif len(cells) >= 2 and cells[0] and cells[1]:
+                lines += ["", "**%s**：%s" % (cells[0].replace("*", ""), cells[1]), ""]
+        else:
+            lines.append(line)
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", "\n".join(lines)) if b.strip()]
     index = 0
     while index < len(blocks):
         lines = blocks[index].splitlines()
         index += 1
         heading = re.match(r"^#{2,4}\s+(.+?)\s*$", lines[0])
-        bold = re.match(r"^\*\*(.+?)\*\*\s*[：:]\s*(.*)$", blocks[index - 1], re.S)
+        bold = re.match(r"^\*\*(.+?)\*\*\s*([（(][^）)\n]*[）)])?\s*[：:]\s*(.*)$", blocks[index - 1], re.S)
         if heading:
             name, body = heading.group(1), " ".join(lines[1:])
             if not body and index < len(blocks) and not blocks[index].startswith("#"):
                 body = blocks[index]
                 index += 1
         elif bold:
-            name, body = bold.group(1), bold.group(2)
+            name, body = bold.group(1) + (bold.group(2) or ""), bold.group(3)
         else:
             continue
         name = name.replace("`", "").replace("*", "")
+        if name.startswith("不要"):
+            continue
         names = []
         for part in re.split(r"[（(）)/／、]", name):
             part = part.strip()

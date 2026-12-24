@@ -313,7 +313,7 @@
   function commitNote(p, c, plain) {
     if (c.ticket) return plain ? h("span", { class: "tag" }, "票 " + c.ticket) : link("/p/" + p.key + "/t/" + c.ticket, "tag", "票 " + c.ticket);
     if (c.direct) return h("span", { class: "tag need" }, mark("need", 10), "沒有經過票");
-    if (c.evidence) return h("span", { class: "tag" }, "小改動，有證據");
+    if (c.evidence) return h("span", { class: "tag" }, "小改動，有證據，未獨立審查");
     return null;
   }
 

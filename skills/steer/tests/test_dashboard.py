@@ -187,6 +187,19 @@ class StateTests(unittest.TestCase):
         self.repo.write("GLOSSARY.md", text)
         self.assertEqual(len(dashboard.project_state("pick-a-time", self.repo.root)["terms"]), 3)
 
+    def test_glossary_written_as_a_list_or_a_table_is_found_too(self):
+        as_list = ("# Glossary\n\n- **粵拼**：用拉丁字母拼粵語。不要用：廣東話拼音。\n"
+                   "- **beam search**（集束搜尋）：每一步只留下分數最高的幾條路。\n")
+        self.assertEqual([t["names"] for t in dashboard.glossary_terms(as_list)], [[u"粵拼"], ["beam search", u"集束搜尋"]])
+        self.assertEqual(dashboard.glossary_terms(as_list)[0]["text"], u"用拉丁字母拼粵語。")
+        as_table = ("| 叫法 | 意思 | 不要用 |\n|---|:---|---|\n"
+                    "| **速成** | 只打首尾兩碼的倉頡 | 簡易 |\n| n-gram | 看前幾個字猜下一個字 | |\n")
+        terms = dashboard.glossary_terms(as_table)
+        self.assertEqual([t["names"] for t in terms], [[u"速成"], ["n-gram"]])
+        self.assertEqual(terms[1]["text"], u"看前幾個字猜下一個字")
+        under_heading = "## 使費\n一筆花費。\n\n- **不要用**：帳單、交易\n"
+        self.assertEqual([t["names"] for t in dashboard.glossary_terms(under_heading)], [[u"使費"]])
+
     def test_ticket_knows_its_commits_evidence_and_branch(self):
         done, waiting = self.ticket("001"), self.ticket("002")
         self.assertEqual(done["commits"], [self.shas["merge"], self.shas["work"]])

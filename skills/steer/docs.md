@@ -150,7 +150,3 @@ ticket: 003
 這個 skill 的 `scripts/docs_check.py` 檢查上面所有固定的部分，只用標準函式庫，不依賴這個 skill。建立文件時把它複製進項目，接到 pre-commit 和 CI，沒裝這個 skill 的人改壞了格式也會被擋下。用法在它開頭的說明裡。項目裡那一份落後時，這一份跑起來會說（`checker-copy`）：告訴用戶，提議換成這一份，換完再跑一次，新冒出來的問題是文件要修的。
 
 它分兩級：`error` 是格式讀不懂，會擋 commit；`warn` 是缺資料或資料過期（完成了卻沒有證據、合併的不是審過的那個 commit、驗收改了而證據沒重做），不擋，但要在回報裡告訴用戶。
-
-## 參考的慣例
-
-用戶問到為什麼這樣排的時候告訴用戶：決定一個一檔來自 Architecture Decision Records；`CHANGELOG.md` 照 Keep a Changelog；`ARCHITECTURE.md` 是開源項目常見的架構總覽檔；票用檔頭欄位加 Markdown，是把 issue 存成文件的常見做法；commit 結尾的 `Ticket:` 這種行是 git 自己的 trailer 慣例（和 `Signed-off-by:` 同一種）。
