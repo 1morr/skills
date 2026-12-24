@@ -165,6 +165,9 @@ class StateTests(unittest.TestCase):
         self.assertIsNone(state["glossary"], "no glossary file yet")
         self.repo.write("GLOSSARY.md", "# Glossary\n\n**Slot**: one hour a friend can pick. In scheduling tools this is a time slot.\n")
         self.assertIn("time slot", dashboard.project_state("pick-a-time", self.repo.root)["glossary"])
+        self.assertIsNone(state["research"], "no research file yet")
+        self.repo.write("docs/RESEARCH.md", "# Research\n\n- [Other pickers](https://example.com/pickers) all ask friends to sign up.\n")
+        self.assertIn("ask friends to sign up", dashboard.project_state("pick-a-time", self.repo.root)["research"])
         self.assertEqual(state["architecture"]["diagrams"], ["flowchart LR\n  a[Page] --> b[(Store)]\n"])
         self.assertEqual(state["decisions"][0]["by"], "agent")
         self.assertFalse(state["decisions"][0]["ratified"])
@@ -198,9 +201,10 @@ class StateTests(unittest.TestCase):
     def test_ticket_says_what_it_is_built_with(self):
         self.assertFalse(self.ticket("001")["approach"], "tickets written before the section have none")
         text = TICKET.format(status="todo", extra="needs: 001\n", title="Sign in", evidence="")
-        self.repo.write("docs/tickets/002-sign-in.md", text + "\n## Approach\nA magic link by email, no passwords.\n\n## Notes\nKeep the old links working.\n")
+        self.repo.write("docs/tickets/002-sign-in.md", text + "\n## Approach\nA magic link by email, no passwords.\n\n## References\n- [Magic links](https://example.com/magic): what to guard against.\n\n## Notes\nKeep the old links working.\n")
         ticket = [t for t in dashboard.project_state("pick-a-time", self.repo.root)["tickets"] if t["number"] == "002"][0]
         self.assertIn("magic link", ticket["approach"])
+        self.assertIn('href="https://example.com/magic"', ticket["references"])
         self.assertEqual([m["name"] for m in ticket["more"]], ["Notes"], "the approach has its own row, not a spare one")
 
     def test_a_ticket_in_progress_is_read_from_its_branch_not_the_main_line(self):

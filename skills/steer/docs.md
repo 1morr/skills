@@ -16,6 +16,7 @@
 | `docs/STATUS.md` | 現在：下一步、等用戶決定的、還沒驗證的、現在可以試的 | `## Next`、`## Waiting on you`、`## Unverified` 三個標題；有東西可以試時加 `## Try` |
 | `docs/ROADMAP.md` | 分成哪幾個階段，每個階段要達到什麼 | 標題 `## Phase 1: 名稱` |
 | `docs/ARCHITECTURE.md` | 主要模組怎麼合作、各用什麼技術做。只寫已經做好的；還沒做的要標明「規劃中」 | 一張 Mermaid `flowchart` 圖；一張表，每個模組一列：管什麼、用什麼做（語言、框架、演算法、模型，行內的叫法加一句白話）、為什麼選它（連到決定）。其餘自由 |
+| `docs/RESEARCH.md` | 動手前查到了什麼：現成的產品和項目各自怎麼做、卡在哪，平台有哪些硬限制 | 無。每一條附你打開過的連結；沒有連結的那一條寫明是憑印象、沒查證 |
 | `docs/WORKFLOW.md` | 這個項目怎麼做事：想法怎麼變成票、一張票怎麼算做完、誰檢查、怎麼交到用戶手上、哪一步用哪個 skill | 開頭一張 Mermaid `flowchart` 圖，其餘自由 |
 | `docs/tickets/NNN-short-name.md` | 一張票：做完對用戶有什麼用、用戶的原話、做完的樣子、證據 | 見〈票〉 |
 | `docs/decisions/NNNN-short-name.md` | 一個決定：定了什麼、為什麼、誰定的 | 見〈決定〉 |
@@ -85,6 +86,9 @@ needs: 001
 ## Approach
 活動的連結帶一段猜不到的代碼當通行證（capability URL），所以不用帳號。填的時段存進 SQLite。
 
+## References
+- [Good Practices for Capability URLs（W3C）](https://www.w3.org/TR/capability-urls/)：連結本身就是通行證時要防什麼。
+
 ## Evidence
 ```
 
@@ -100,6 +104,7 @@ needs: 001
 - `## Request` 引用用戶的原話，一字不改。原話指著當時的對話、單看不懂時（「第 4 點」「這個」），在引文下面用括號補一句它指什麼。之後用戶補充或改口，把新的原話接在下面。
 - `## Done when` 寫用戶照著試得出來的例子，用用戶聽得懂的話：每一條都是用戶自己打開產品做得到、看得到的事。對 worker 的技術要求（結構上要留的接口、要接上的工具、要建的閘門）寫在 `## Notes`。
 - `## Approach` 一兩句寫這張票主要用什麼做：方法這一層（哪個演算法、模型、框架、協定），用行內的叫法，用戶可能沒聽過的接一句白話；代碼怎麼寫不寫。還沒定的寫由哪張探路票定。dashboard 把它顯示成「用什麼做」。
+- `## References` 列出做這張票要先看、worker 自己不會去讀的東西：官方文件、要參考的項目或現成做法、`docs/RESEARCH.md` 和決定裡和這張票有關的那幾條，各一行，連結或路徑加一句為什麼要看。worker 是全新的 session：票裡沒有，它就得重查一次，或憑記憶做。它每張票都會讀的（流程檔、架構檔、`AGENTS.md`、`DESIGN.md`）不列；沒有要看的就不寫這一段。dashboard 把它顯示成「參考」。
 - `## Evidence` 每一項都寫出是在哪個 commit 上驗的；要有哪些證據見 [`deliver.md`](deliver.md) 的〈底線〉。大的輸出和截圖存進 `docs/evidence/NNN/` 再連過來。
 - 其餘標題自由加，例如 `## Review`、`## Notes`。
 

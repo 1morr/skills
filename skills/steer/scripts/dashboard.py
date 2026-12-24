@@ -327,7 +327,7 @@ def project_state(key, root):
             side = git(root, "rev-list", "--max-count=60", "HEAD..%s" % branch["sha"]) or ""
             related += [sha for sha in side.split() if sha not in related]
             last = max(last or 0, branch["time"])
-        known = ("Request", "Done when", "Approach", "Evidence")
+        known = ("Request", "Done when", "Approach", "References", "Evidence")
         # Work in progress lives on the ticket's own branch, so the main line carries no commits for it:
         # a branch or checkout for the ticket means someone is on it, and that branch may say it is in review.
         stage = doc.meta.get("status")
@@ -347,6 +347,7 @@ def project_state(key, root):
             "risk": inline(str(doc.meta["risk"]), link) if doc.meta.get("risk") and not isinstance(doc.meta["risk"], list) else None,
             "request": render(doc.section("Request"), link), "done": render(doc.section("Done when"), link),
             "approach": render(doc.section("Approach"), link),
+            "references": render(doc.section("References"), link),
             "evidence": render(doc.section("Evidence"), link),
             "more": [{"name": name, "html": render(text, link)} for name, text in doc.sections if name not in known and text],
             "raw": doc.text if any(f.level == "error" for f in doc.findings) else None,
@@ -381,6 +382,7 @@ def project_state(key, root):
     flow = read(root, "docs/WORKFLOW.md")
     product = read(root, "PRODUCT.md")
     glossary = read(root, "GLOSSARY.md")
+    research = read(root, "docs/RESEARCH.md")
     trying = docs_check.waiting_items(status, "Try") if status else []
     nxt = status.section("Next") if status else None
     plain = "\n".join(l for l in (nxt or "").splitlines() if not l.strip().startswith(">"))
@@ -398,6 +400,7 @@ def project_state(key, root):
         "product": None if product is None else render(
             re.sub(r"<!--.*?-->", "", body_of(docs_check.Doc("", product)), flags=re.S), linker(key, root, "")),
         "glossary": None if glossary is None else render(body_of(docs_check.Doc("", glossary)), linker(key, root, "")),
+        "research": None if research is None else render(body_of(docs_check.Doc("", research)), doc_link),
         "workflow": None if flow is None else {
             "diagrams": re.findall(r"```mermaid\n(.*?)```", flow, re.S),
             "html": render(re.sub(r"```mermaid\n.*?```", "", body_of(docs_check.Doc("", flow)), flags=re.S), doc_link)},

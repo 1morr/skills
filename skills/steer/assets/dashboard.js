@@ -354,6 +354,7 @@
       row("你的原話", t.request ? h("div", { class: "md quote", html: t.request }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
       row(t.spike ? "怎樣算有答案" : "做完的樣子", t.done ? h("div", { class: "md", html: t.done }) : h("p", { class: "missing" }, mark("warn", 12), "沒有寫")),
       t.approach ? row("用什麼做", h("div", { class: "md", html: t.approach })) : null,
+      t.references ? row("參考", h("div", { class: "md", html: t.references })) : null,
       t.spike && decisions.length ? row("答案", decisions.map(function (d) { return decisionItem(d); })) : null,
       t.risk ? row("要小心", h("p", { html: t.risk }), "care") : null,
       before.length || after.length ? row("前後的票", [chain("要先做完", before), chain("做完才能開始", after)]) : null,
@@ -651,7 +652,7 @@
   function tabs(r) {
     var p = r.p, on = function (v) { return r.view === v || (v === "progress" && r.view === "ticket") || (v === "graph" && r.view === "commit") ? "page" : null; };
     var tab = function (view, label) { return h("a", { href: "#/p/" + p.key + (view === "progress" ? "" : "/" + view), "aria-current": on(view) }, label); };
-    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), p.tickets.some(function (t) { return t.feature; }) ? tab("features", "功能") : null, p.product ? tab("product", "產品") : null, tab("architecture", "架構"), p.glossary ? tab("glossary", "詞彙") : null, tab("workflow", "流程"),
+    return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), p.tickets.some(function (t) { return t.feature; }) ? tab("features", "功能") : null, p.product ? tab("product", "產品") : null, tab("architecture", "架構"), p.glossary ? tab("glossary", "詞彙") : null, p.research ? tab("research", "調查") : null, tab("workflow", "流程"),
       tab("decisions", "決定" + (pendingDecisions(p).length ? "（" + pendingDecisions(p).length + "）" : "")), tab("changelog", "變更紀錄"), tab("retros", "回顧"), tab("graph", "commit 圖")));
   }
   function page(r) {
@@ -672,6 +673,7 @@
     else if (r.view === "features") body = featuresPage(r.p);
     else if (r.view === "product") body = docPage(r.p.product, "這個項目沒有產品說明（PRODUCT.md）。");
     else if (r.view === "glossary") body = docPage(r.p.glossary, "這個項目沒有詞彙表（GLOSSARY.md）。");
+    else if (r.view === "research") body = docPage(r.p.research, "這個項目沒有調查紀錄（docs/RESEARCH.md）。");
     else if (r.view === "workflow") body = workflowPage(r.p);
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
