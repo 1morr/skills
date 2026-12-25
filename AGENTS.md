@@ -13,6 +13,7 @@
 | `skills/<名稱>/` | 一個自包含的 skill：`SKILL.md`、`agents/openai.yaml`、附屬 md、`assets/`、`scripts/`、`tests/` |
 | `evals/<案例>/` | 便宜、容易退化的行為各一個案例：`prompt.md`、`case.yaml`、`graders/`、`fixture.sh`（`claude plugin eval` 的格式）。只放單一 session、看一次回覆就判得出來的行為 |
 | `evals/<名稱>-scenarios.md` | 一個 skill 要派 session 或來回好幾句的情境：起點、使用者說的話、要看到什麼。用 neon 實跑 |
+| `tests/test_format.py` | 檢查每個 skill 合不合〈格式〉 |
 | `evals/lab/` | 跑上面那些情境的工具：造測試項目、開 session、扮使用者說話、讀 agent 留下的紀錄、收拾；`fixtures/` 是造起點材料的腳本。用法在各檔開頭 |
 
 ## 什麼寫進 skill
@@ -50,6 +51,7 @@
 | 改了什麼 | 怎麼驗 |
 |---|---|
 | 腳本 | `python3 -m unittest discover -s skills/<名稱>/tests` |
+| frontmatter、`agents/openai.yaml`、md 裡的連結，或新增一個 skill | `python3 -m unittest discover -s tests` |
 | 頁面骨架或互動 | 組一份真的頁面，在瀏覽器實際操作每個改過的互動，並在 390 和 1440 寬量水平溢出 |
 | 會改變 agent 行為的文字 | 用 neon 實跑受影響的情境，列在 `evals/<名稱>-scenarios.md` |
 | `evals/` 的案例或評分 | `claude plugin eval <外掛目錄> --case <案例> --scaffold --no-publish`，結果要和沒有 skill 的那一組分得開 |
@@ -92,7 +94,7 @@
 
 ## 格式
 
-每個 skill 都要符合：
+每個 skill 都要符合。前三條由 `tests/test_format.py` 檢查，模型可以自己載入的 skill 列在它開頭：
 
 - `SKILL.md` 的 frontmatter：`name` 等於資料夾名、單行的 `description`、`disable-model-invocation: true`。`agents/openai.yaml` 設 `policy.allow_implicit_invocation: false`。`before-after` 這兩項相反：沒有 `disable-model-invocation`、`allow_implicit_invocation: true`，`description` 寫明什麼時候用和不用。
 - `SKILL.md` 正文不超過 18,000 UTF-8 bytes。
