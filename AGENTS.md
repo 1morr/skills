@@ -1,6 +1,6 @@
 # skills-rewrite
 
-從零重寫 `1morr` 的四個手動叫用 skill：`before-after`、`coursework`、`tutor`、`steer`。寫完併回公開的 `1morr/skills` repo。另外新增的 `bakeoff` 照同樣的規則。
+從零重寫 `1morr` 的四個 skill：`before-after`、`coursework`、`tutor`、`steer`。寫完併回公開的 `1morr/skills` repo。另外新增的 `bakeoff` 照同樣的規則。
 
 每個 skill 要做什麼，寫在使用者貼進對話的任務書裡。這份檔是新增和修改任何 skill 都要照的規則；任務書和它不一致時照任務書，並告訴使用者。
 
@@ -83,7 +83,7 @@
 
 ## 每個 skill 共同的行為
 
-- 只能手動叫用。
+- 只能手動叫用：模型自己載入的 skill，描述一寫寬就會在不相干的對話裡被觸發。`before-after` 例外，模型可以自己載入：使用者不會記得打它的命令，說「做一頁讓我逐處看」時沒有它，agent 會手寫一頁、自己數改了幾處；它只寫 `.scratch/before-after/`，不派 session。改它的 `description` 之後跑 `evals/before-after-scenarios.md`。
 - 只問查不到、而且答案會改變成品的事；一則訊息問完，每題附建議，使用者可以只回「照建議」。他叫用時說過的直接照做。等他回覆時，不受影響的部分繼續做。`steer` 從想法到票的那一段例外：使用者要它每次把決定一輪一輪問完。
 - 需要乾淨上下文的工作，交給 Orca 在子 worktree 裡開的新 session。命令照 Orca 自己的 `orchestration` 和 `orca-cli` skill。對話不受 Orca 管理時，說明原因並停下。
 - 派工、代答、收到回報時，在對話裡用一句話說問了什麼、對方答了什麼：Orca 的畫面只顯示「收到一則訊息」。
@@ -94,7 +94,7 @@
 
 併回時 `1morr/skills` 的測試會檢查這些：
 
-- `SKILL.md` 的 frontmatter：`name` 等於資料夾名、單行的 `description`、`disable-model-invocation: true`。`agents/openai.yaml` 設 `policy.allow_implicit_invocation: false`。
+- `SKILL.md` 的 frontmatter：`name` 等於資料夾名、單行的 `description`、`disable-model-invocation: true`。`agents/openai.yaml` 設 `policy.allow_implicit_invocation: false`。`before-after` 這兩項相反：沒有 `disable-model-invocation`、`allow_implicit_invocation: true`，`description` 寫明什麼時候用和不用；併回前 `1morr/skills` 的測試要先放行它。
 - `SKILL.md` 正文不超過 18,000 UTF-8 bytes。
 - skill 資料夾可以單獨複製帶走：md 裡的路徑相對 skill 自己的位置，全部落在資料夾內。
 - skill 的文字用繁體中文；識別符、指令、log、commit message 用英文。
