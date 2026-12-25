@@ -743,6 +743,9 @@
     var openDetails = same ? Array.prototype.map.call(app.querySelectorAll("details"), function (d) { return d.open; }) : null;
     var openFiles = same ? Array.prototype.map.call(app.querySelectorAll(".file-diff"), function (d) { return !d.hasAttribute("hidden"); }) : null;
     app.textContent = ""; add(app, page(route())); hideTip(); hints(app, route());
+    var p = route().p;
+    // The project comes first: with several tabs open the browser cuts the end off.
+    document.title = p ? p.name + (p.folder ? "（" + p.folder + "）" : "") + " · 項目現況" : "項目現況";
     if (openDetails) Array.prototype.forEach.call(app.querySelectorAll("details"), function (d, i) { if (openDetails[i]) d.open = true; });
     if (openFiles && openFiles.some(Boolean)) setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll("button.file"), function (b, i) { if (openFiles[i]) b.click(); }); }, 60);
     window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
