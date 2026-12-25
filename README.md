@@ -1,6 +1,6 @@
 # skills-rewrite
 
-從零重寫的 `1morr` skills。目前有 `steer`、`before-after` 和 `bakeoff`，都只能手動叫用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
+從零重寫的 `1morr` skills。目前有 `steer`、`before-after` 和 `bakeoff`。`steer` 和 `bakeoff` 只能手動叫用；`before-after` 你說「做一頁讓我逐處看改了哪裡」時 agent 也會自己用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
 
 ## 安裝
 
@@ -76,6 +76,8 @@ dashboard 在 `http://127.0.0.1:4777/`，大腦開工時會自己啟動。它只
 ## before-after
 
 讓 agent 改完東西之後，產出一頁離線的前後對照，逐處翻看改了什麼。改了哪些字由腳本算，不是模型讀完手寫。
+
+不用記命令：說「前後對照」「把差異做成一頁給我看」就會用到它。只問改了什麼、要 code review 或要 git diff 時不會。要指定比哪兩邊時，打命令最準：
 
 | 你想比的 | 說 |
 |---|---|
