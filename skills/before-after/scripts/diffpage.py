@@ -80,7 +80,8 @@ def join_lines(parts):
     return out
 
 
-# ---- 取出區塊：("p", 文字, 標題層級) 或 ("t", [[格, ...], ...]) ----
+# ---- 取出區塊：("p", 文字, 標題層級) 或 ("t", [[格, ...], ...])；圍欄代碼塊是 ("p", 文字, 0, "code") ----
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")  # 縮四格以上的是內容，不是圍欄記號
 
 def docx_text(node):
     out = []
@@ -128,15 +129,15 @@ def read_docx(path):
 def read_md(text):
     blocks, para, lines, i = [], [], text.splitlines(), 0
 
-    def flush():
+    def flush(code=False):
         if para:
-            blocks.append(("p", "\n".join(para), 0))
+            blocks.append(("p", "\n".join(para), 0) + (("code",) if code else ()))
             del para[:]
 
     fence = ""  # 圍欄代碼塊開頭的那串記號；在裡面時每一行都是內容，# 開頭的不是標題
     while i < len(lines):
         ln = lines[i]
-        mark = re.match(r"\s*(`{3,}|~{3,})", ln)
+        mark = FENCE.match(ln)
         if fence or mark:
             if not fence:
                 flush()
@@ -146,14 +147,14 @@ def read_md(text):
                 para.append(ln)
                 if mark and mark.group(1).startswith(fence) and not ln.strip().strip(fence[0]):
                     fence = ""
-                    flush()
+                    flush(code=True)
             i += 1
             continue
         head = re.match(r"(#{1,6})\s+(.*)", ln)
         if "|" in ln and i + 1 < len(lines) and re.match(r"\s*\|?\s*:?-+:?\s*(\||$)", lines[i + 1]):
             flush()
             rows = []
-            while i < len(lines) and "|" in lines[i]:
+            while i < len(lines) and "|" in lines[i] and not FENCE.match(lines[i]):
                 rows.append([c.strip() for c in re.split(r"(?<!\\)\|", lines[i].strip().strip("|"))])
                 i += 1
             blocks.append(("t", rows[:1] + rows[2:]))
@@ -168,7 +169,7 @@ def read_md(text):
                 flush()
             para.append(ln)
         i += 1
-    flush()
+    flush(code=bool(fence))
     return blocks
 
 
@@ -285,8 +286,13 @@ def align_rows(A, B):
     return out
 
 
+def text_key(b):
+    """兩段文字算不算同一段：一般段落不看空白怎麼排，圍欄代碼塊裡縮排和換行都算數。"""
+    return b[1] if len(b) > 3 else norm(b[1])
+
+
 def block_key(b):
-    return norm(b[1]) if b[0] == "p" else "\0" + norm(" ".join(b[1][0] if b[1] else []))
+    return text_key(b) if b[0] == "p" else "\0" + norm(" ".join(b[1][0] if b[1] else []))
 
 
 def identify(A, B, fuzzy):
@@ -450,7 +456,7 @@ class Page:
                 items.append(self.table(a, b, ti) + (0,))
                 continue
             tag = "h%d" % min(blk[2] + 2, 6) if blk[2] else "p"
-            same = a and b and norm(a[1]) == norm(b[1])
+            same = a and b and text_key(a) == text_key(b)
             if same and not moved:
                 items.append(("<%s>%s</%s>" % (tag, esc(b[1]), tag), False, blk[2]))
                 continue
@@ -624,19 +630,29 @@ def build(spec, base):
     return page, "".join(body)
 
 
-# 「#4」指第 4 處改動。issue、PR、票的號碼和 repo#12 這種寫法照原樣留著：它們說的是別的東西
-REF = re.compile(r"(\\)?((?:\b(?:issues?|prs?|pull requests?|mrs?|tickets?)|票)\s*)?(?<![A-Za-z0-9_/&])#(\d+)", re.I)
+# 「#4」指第 4 處改動。下面幾種照原樣留著，它們說的是別的東西：\#4、issue/PR/票後面的號碼（可以一串）、&#39; 這種實體、repo#12
+REF = re.compile(r"(?P<esc>\\#(?=[0-9]))"
+                 r"|(?P<ext>(?:\b(?:issues?|prs?|pull requests?|mrs?|tickets?)|票)\s*[:：]?\s*#[0-9]+(?:\s*(?:[,，、&]|and|和|及)\s*#[0-9]+)*)"
+                 r"|(?P<ent>&#x?[0-9A-Fa-f]+;)"
+                 r"|(?P<att>(?<=[A-Za-z0-9_/])#[0-9]+)"
+                 r"|#(?P<n>[0-9]+)", re.I)
 
 
 def link(text, total):
-    def sub(m):
-        slash, word, n = m.groups()
-        if slash or word:
-            return (word or "") + "#" + n
-        if not 1 <= int(n) <= total:
-            raise Fail("#%s 不在改動清單裡（共 %d 處）；要寫字面的 #%s，在 spec.json 裡寫成 \\\\#%s" % (n, total, n, n))
-        return '<a href="#c%s">第 %s 處</a>' % (n, n)
-    return REF.sub(sub, esc(text))
+    out, pos = [], 0
+    for m in REF.finditer(text):  # 在原字串上找，逐段跳脫：先跳脫再找，&#39; 會被當成第 39 處
+        out.append(esc(text[pos:m.start()]))
+        pos = m.end()
+        if m.group("esc"):
+            out.append("#")
+        elif m.group("n") is None:
+            out.append(esc(m.group(0)))
+        else:
+            n = int(m.group("n"))
+            if not 1 <= n <= total:
+                raise Fail("#%s 不在改動清單裡（共 %d 處）；要寫字面的 #%s，在 spec.json 裡寫成 \\\\#%s" % ((m.group("n"), total) + (m.group("n"),) * 2))
+            out.append('<a href="#c%d">第 %d 處</a>' % (n, n))
+    return "".join(out) + esc(text[pos:])
 
 
 def render(spec, page, body):

@@ -171,6 +171,24 @@ class TextTest(Case):
         self.assertEqual(page.count('id="c'), 1)
         self.assertNotRegex(page, r"<h\d[^>]*>\s*(先裝依賴|再跑)")
 
+    def test_indentation_inside_a_code_fence_is_a_change(self):
+        before = "# Make\n\n```make\nrun:\n\tpython3 app.py\n```\n"
+        code, text, page = self.diff_text(before, before.replace("\tpython3", "    python3"))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(page.count('id="c'), 1, "圍欄裡 tab 換成空格是真的改動")
+
+    def test_only_a_top_level_marker_opens_or_closes_a_fence(self):
+        text = "```md\n    ```\n# 還在圍欄裡\n```\n\n# 真的標題\n"
+        self.assertEqual([b[2] for b in diffpage.read_md(text)], [0, 1])
+        self.assertEqual([b[2] for b in diffpage.read_md("    ```\n# 標題\n")], [0, 1], "縮四格的不是圍欄")
+
+    def test_a_table_ends_where_a_fence_opens(self):
+        text = "| k | v |\n| --- | --- |\n| x | 1 |\n```sh title=\"a|b\"\n# 註解\n```\n"
+        blocks = diffpage.read_md(text)
+        self.assertEqual([b[0] for b in blocks], ["t", "p"])
+        self.assertEqual(len(blocks[0][1]), 2)
+        self.assertIn("# 註解", blocks[1][1])
+
     def test_inserted_column_counts_once_and_other_cells_are_still_compared(self):
         a = self.write("a.md", "| k | v |\n| --- | --- |\n| x | 1 |\n| y | 2 |\n")
         b = self.write("b.md", "| k | new | v |\n| --- | --- | --- |\n| x | p | 1 |\n| y | q | 3 |\n")
@@ -376,6 +394,16 @@ class SpecTest(Case):
         top = page[page.index('class="lead"'):page.index("<main>")]
         self.assertEqual(top.count('href="#c1"'), 1, "只有單獨寫的 #1 指到第 1 處")
         self.assertIn("issue #1，對應 PR #42 和 acme/app#1；字面的 #1 照原樣", top)
+
+    def test_entities_lists_and_odd_digits_in_the_lead(self):
+        lead = "it&#39;s #01；issue: #42、PRs #1, #2 和 #3；全形 #１２"
+        code, text, page = self.run_spec(lead=lead, parts=[self.part])
+        self.assertEqual(code, 0, text)
+        top = page[page.index('class="lead"'):page.index("<main>")]
+        self.assertEqual(top.count('href="#c'), 1)
+        self.assertIn('<a href="#c1">第 1 處</a>', top)
+        self.assertIn("it&amp;#39;s", top)
+        self.assertIn("issue: #42、PRs #1, #2 和 #3；全形 #１２", top)
 
     def test_bad_number_says_how_to_write_a_literal_one(self):
         code, text, _ = self.run_spec(lead="見 #42", parts=[self.part])
