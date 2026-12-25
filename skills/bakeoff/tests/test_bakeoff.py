@@ -219,6 +219,23 @@ class BakeoffTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("HEAD moved", out)
 
+    def test_check_accepts_only_the_branch_the_user_picked(self):
+        project = self.repo()
+        folder, _ = self.new("--names", "a,b", "--project", project, "--try")
+        git(project, "branch", "picked")
+        git(project, "branch", "other")
+        code, out, _ = run("check", "--run", folder, "--keep", "picked")
+        self.assertEqual(code, 1, "另一條留下來的分支仍然要報")
+        self.assertIn("new branch: refs/heads/other", out)
+        self.assertNotIn("refs/heads/picked", out.replace("kept branch: refs/heads/picked", ""))
+        git(project, "branch", "-D", "other")
+        code, out, _ = run("check", "--run", folder, "--keep", "picked")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "same"))
+        self.assertIn("kept branch: refs/heads/picked", out)
+        code, out, _ = run("check", "--run", folder, "--keep", "nope")
+        self.assertEqual(code, 1)
+        self.assertIn("no such branch: nope", out)
+
     def test_check_keeps_changes_that_were_there_before(self):
         project = self.repo()
         with open(os.path.join(project, "wip.md"), "w") as handle:

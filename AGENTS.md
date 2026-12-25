@@ -85,7 +85,7 @@
 
 ## 每個 skill 共同的行為
 
-- 只能手動叫用：模型自己載入的 skill，描述一寫寬就會在不相干的對話裡被觸發。`before-after` 例外，模型可以自己載入：使用者不會記得打它的命令，說「做一頁讓我逐處看」時沒有它，agent 會手寫一頁、自己數改了幾處；它只寫 `.scratch/before-after/`，不派 session。改它的 `description` 之後跑 `evals/before-after-scenarios.md`。
+- 只能手動叫用：模型自己載入的 skill，描述一寫寬就會在不相干的對話裡被觸發。`before-after` 例外，模型可以自己載入：使用者不會記得打它的命令，說「做一頁讓我逐處看」時沒有它，agent 會手寫一頁、自己數改了幾處；它只寫 `.scratch/before-after/`，不派 session。改它的 `description` 之後跑 `evals/before-after-scenarios.md`。`bakeoff` 仍然只能手動叫用，另有一條路：`steer` 的對話裡用戶開口要幾個模型各出一份時，`steer` 讀它的檔照做。
 - 只問查不到、而且答案會改變成品的事；一則訊息問完，每題附建議，使用者可以只回「照建議」。他叫用時說過的直接照做。等他回覆時，不受影響的部分繼續做。`steer` 從想法到票的那一段例外：使用者要它每次把決定一輪一輪問完。
 - 需要乾淨上下文的工作，交給 Orca 在子 worktree 裡開的新 session。命令照 Orca 自己的 `orchestration` 和 `orca-cli` skill。對話不受 Orca 管理時，說明原因並停下。
 - 派工、代答、收到回報時，在對話裡用一句話說問了什麼、對方答了什麼：Orca 的畫面只顯示「收到一則訊息」。

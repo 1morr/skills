@@ -16,8 +16,9 @@
       交得出來的不到兩份時結束碼是 1，其他時候是 0。
   bakeoff.py reveal --run DIR
       印出每個字母是誰：每份一行 `<字母> <名字>`，沒交的 `missing <名字>`。
-  bakeoff.py check --run DIR
+  bakeoff.py check --run DIR [--keep BRANCH]
       核對項目的 HEAD、分支、worktree 和未提交的改動，和 new 的時候一不一樣。
+      --keep 是用戶挑中、要留下來的那條分支（--try 的比稿才有）：它不算不同，另印一行 `kept branch: <ref> <commit>`。
       輸出：`same`；或每個不同點一行，結束碼 1。開比稿時沒給 git 項目就印 `no project`。
 
 比稿的資料夾預設開在 ~/bakeoff/<日期-時間>/；--home 或環境變數 BAKEOFF_HOME 可以換地方。
@@ -215,12 +216,19 @@ def cmd_check(args):
     if after is None:
         print("project is no longer a git repo: %s" % state["project"])
         return 1
-    problems = []
+    problems, kept = [], None
+    if args.keep:
+        kept = next((line for line in after["branches"] if line.split(" ")[0] == "refs/heads/" + args.keep), None)
+        if kept is None:
+            problems.append("no such branch: %s" % args.keep)
     if after["head"] != before["head"]:
         problems.append("HEAD moved: %s -> %s" % (before["head"][:12] or "(none)", after["head"][:12] or "(none)"))
     labels = {"branches": "branch", "worktrees": "worktree", "status": "uncommitted"}
     for field in ("branches", "worktrees", "status"):
         for line in sorted(set(after[field]) - set(before[field])):
+            if field == "branches" and line == kept:
+                print("kept branch: %s" % line)
+                continue
             problems.append("new %s: %s" % (labels[field], line))
         for line in sorted(set(before[field]) - set(after[field])):
             problems.append("gone %s: %s" % (labels[field], line))
@@ -249,6 +257,7 @@ def main(argv=None):
     reveal.add_argument("--run", required=True)
     check = sub.add_parser("check")
     check.add_argument("--run", required=True)
+    check.add_argument("--keep")
     args = parser.parse_args(argv)
     if not args.command:
         parser.print_help()
