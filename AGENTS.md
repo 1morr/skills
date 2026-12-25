@@ -1,6 +1,6 @@
-# skills-rewrite
+# skills
 
-從零重寫 `1morr` 的四個 skill：`before-after`、`coursework`、`tutor`、`steer`。寫完併回公開的 `1morr/skills` repo。另外新增的 `bakeoff` 照同樣的規則。
+`1morr` 的 skill，公開在 `1morr/skills`：`steer`、`bakeoff`、`before-after`。`coursework` 和 `tutor` 還在重寫，寫好再加進來。
 
 每個 skill 要做什麼，寫在使用者貼進對話的任務書裡。這份檔是新增和修改任何 skill 都要照的規則；任務書和它不一致時照任務書，並告訴使用者。
 
@@ -92,9 +92,9 @@
 
 ## 格式
 
-併回時 `1morr/skills` 的測試會檢查這些：
+每個 skill 都要符合：
 
-- `SKILL.md` 的 frontmatter：`name` 等於資料夾名、單行的 `description`、`disable-model-invocation: true`。`agents/openai.yaml` 設 `policy.allow_implicit_invocation: false`。`before-after` 這兩項相反：沒有 `disable-model-invocation`、`allow_implicit_invocation: true`，`description` 寫明什麼時候用和不用；併回前 `1morr/skills` 的測試要先放行它。
+- `SKILL.md` 的 frontmatter：`name` 等於資料夾名、單行的 `description`、`disable-model-invocation: true`。`agents/openai.yaml` 設 `policy.allow_implicit_invocation: false`。`before-after` 這兩項相反：沒有 `disable-model-invocation`、`allow_implicit_invocation: true`，`description` 寫明什麼時候用和不用。
 - `SKILL.md` 正文不超過 18,000 UTF-8 bytes。
 - skill 資料夾可以單獨複製帶走：md 裡的路徑相對 skill 自己的位置，全部落在資料夾內。
 - skill 的文字用繁體中文；識別符、指令、log、commit message 用英文。
@@ -109,9 +109,9 @@
 
 ## 界線
 
-- 這個 repo 之後會公開。skill 和 `evals/` 裡只放自造的素材；真實的課名、作業內容、本機路徑、使用者的個人資料留在 repo 外面。
+- 這個 repo 是公開的。skill 和 `evals/` 裡只放自造的素材；真實的課名、作業內容、本機路徑、使用者的個人資料留在 repo 外面。
 - push、發佈、上傳、改全域設定、把 skill 裝進全域目錄、刪除這個 repo 以外的東西，都先取得使用者當次的同意；你為測試造的項目和暫存檔除外，見〈驗證〉。
 
 ## 重寫期間
 
-舊版在 `使用者本機的舊 repo`。只讀任務書點名可以參考的檔；它其餘的檔、git 歷史和任何已安裝的副本都不讀。四個 skill 都併回之後刪掉這一節。
+`coursework` 和 `tutor` 的舊版在使用者本機的舊 repo，位置由任務書給。只讀任務書點名可以參考的檔；它其餘的檔、git 歷史和任何已安裝的副本都不讀。這兩個都寫好之後刪掉這一節。

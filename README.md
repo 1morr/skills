@@ -1,12 +1,13 @@
-# skills-rewrite
+# skills
 
-從零重寫的 `1morr` skills。目前有 `steer`、`before-after` 和 `bakeoff`。`steer` 和 `bakeoff` 只能手動叫用；`before-after` 你說「做一頁讓我逐處看改了哪裡」時 agent 也會自己用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
+`1morr` 的 skills。目前有 `steer`、`before-after` 和 `bakeoff`。`steer` 和 `bakeoff` 只能手動叫用；`before-after` 你說「做一頁讓我逐處看改了哪裡」時 agent 也會自己用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
 
 ## 安裝
 
-還沒併回公開的 `1morr/skills`，先用連結裝，repo 裡改了馬上生效：
+clone 下來，在 repo 的資料夾裡用連結裝；之後 `git pull` 就是更新：
 
 ```
+git clone https://github.com/1morr/skills && cd skills
 ln -s "$PWD/skills/steer" ~/.agents/skills/steer
 ln -s "$PWD/skills/before-after" ~/.agents/skills/before-after
 ln -s ../../.agents/skills/steer ~/.claude/skills/steer
@@ -105,3 +106,7 @@ dashboard 在 `http://127.0.0.1:4777/`，大腦開工時會自己啟動。它只
 沒指定派誰時，它先用一句話說要派哪幾個、各用哪一家的額度，等你回覆才派；指定了就直接開始。預設三份，每一家各一個。
 
 對照寫在對話裡：各份都一樣的地方、只有一份提到的事（查過來源）、每個不同點一題並附建議。每份方案的全文和你挑定後的定案存在 `~/bakeoff/<日期-時間>/`。它不動你的項目；在 steer 管的項目裡，挑定之後由 steer 接著切票。
+
+## 授權
+
+MIT，見 [`LICENSE`](LICENSE)。
