@@ -188,7 +188,7 @@ td.bad { color: var(--bad); }
 .view-changelog .md, .view-workflow .md, .view-architecture .md { max-width: 84ch; }
 .fold-list > summary { cursor: pointer; padding: .45em 0; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
 .graph { --gw: 40px; }
-.g-row { display: grid; grid-template-columns: minmax(0, 1fr) 9em 5em 9.5em; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); height: 30px; padding-left: calc(var(--gw) + 8px); }
+.g-row { display: grid; grid-template-columns: minmax(0, 1fr) 176px 70px 134px; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); height: 30px; padding-left: calc(var(--gw) + 8px); }
 a.g-row:hover { background: var(--wash); }
 .g-head { font-size: var(--small); color: var(--soft); font-weight: 600; border-bottom: 2px solid var(--ink); height: 28px; }
 .g-body { position: relative; } .g-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -205,7 +205,7 @@ a.g-row:hover { background: var(--wash); }
 .fc-node { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; } .fc-node.store { fill: var(--wash); }
 .fc-line { fill: none; stroke: var(--ink); stroke-width: 1.4; } .fc-line.dot { stroke-dasharray: 4 3; } .fc-head { fill: var(--ink); }
 .fc-text { font: 13px var(--sans); fill: var(--ink); text-anchor: middle; } .fc-label { font: 12px var(--sans); fill: var(--soft); text-anchor: middle; } .fc-label-bg { fill: var(--paper); }
-@media (max-width: 900px) { .g-row { grid-template-columns: minmax(0, 1fr) 8em; } .g-sha, .g-row time, .g-head > :nth-child(n+3) { display: none; } }
+@media (max-width: 900px) { .g-row { grid-template-columns: minmax(0, 1fr) 176px; } .g-sha, .g-row time, .g-head > :nth-child(n+3) { display: none; } }
 @media (max-width: 560px) { .g-row { grid-template-columns: minmax(0, 1fr); } .g-note, .g-head { display: none; } .changes li { grid-template-columns: minmax(0, 1fr); gap: 0; } .fold td, .fold { display: block; } }
 .md, .row-body, .c-text, .c-note { overflow-wrap: anywhere; }
 .md pre code { overflow-wrap: normal; white-space: pre; }
