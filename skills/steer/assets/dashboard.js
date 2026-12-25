@@ -748,16 +748,19 @@
     window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
   }
   var etag = null;
+  // The first request takes what the server read last, so the page has something to show at once; the next one, right after, brings it up to date.
+  // Each request waits for the one before it: reading many projects can take longer than the pause between two.
   function poll() {
-    fetch("/api/state", { headers: etag ? { "If-None-Match": etag } : {} }).then(function (r) {
+    var first = !S.data;
+    fetch(first ? "/api/state?last=1" : "/api/state", { headers: etag ? { "If-None-Match": etag } : {} }).then(function (r) {
       var wasDown = !!S.error; S.error = null;
       if (r.status === 304) { if (wasDown) draw(true); return null; }
       if (!r.ok) throw new Error("bad status");
       etag = r.headers.get("ETag"); return r.json();
     }).then(function (data) { if (data) { receive(data); S.commits = {}; draw(true); } }).catch(function () {
-      var first = !S.error; S.error = "連不上 dashboard 的伺服器，畫面停在上一次讀到的內容。請大腦重新啟動它。";
-      if (first && S.data) draw(true); else if (!S.data) document.getElementById("app").textContent = S.error;
-    });
+      var news = !S.error; S.error = "連不上 dashboard 的伺服器，畫面停在上一次讀到的內容。請大腦重新啟動它。";
+      if (news && S.data) draw(true); else if (!S.data) document.getElementById("app").textContent = S.error;
+    }).finally(function () { setTimeout(poll, first && S.data ? 0 : 4000); });
   }
   try { var saved = localStorage.getItem(THEME_KEY); if (saved) document.documentElement.setAttribute("data-theme", saved); } catch (e) {}
   window.addEventListener("hashchange", function () { draw(false); });
@@ -775,5 +778,5 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideTip(); });
   var resizing = null;
   window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture" || route().view === "workflow" || route().view === "overview") draw(true); }, 200); });
-  poll(); setInterval(poll, 4000);
+  poll();
 })();

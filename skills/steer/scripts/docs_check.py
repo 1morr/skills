@@ -185,8 +185,8 @@ def section_of(text, name):
     return Doc("", text).section(name)
 
 
-def git(root, *args):
-    """Run a read-only git command; returns stdout, or None when it fails.
+def git_bytes(root, args, stdin=b""):
+    """Run a read-only git command; returns stdout as bytes, or None when it fails.
 
     --no-optional-locks keeps git from refreshing the index, so reading never
     changes the state of a worktree someone is working in. A stuck git gives
@@ -198,12 +198,42 @@ def git(root, *args):
     try:
         done = subprocess.run(
             ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", root] + list(args),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=False, timeout=GIT_TIMEOUT)
+            input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=False, timeout=GIT_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if done.returncode != 0:
-        return None
-    return done.stdout.decode("utf-8", "replace")
+    return done.stdout if done.returncode == 0 else None
+
+
+def git(root, *args):
+    """git_bytes as text."""
+    out = git_bytes(root, args)
+    return None if out is None else out.decode("utf-8", "replace")
+
+
+def git_objects(root, names):
+    """Read many objects with one git process: {name: (full id, bytes)}, or (None, None) for one that is not there.
+
+    A name git could not answer for is left out.
+    """
+    names = [name for name in names if "\n" not in name]
+    out = git_bytes(root, ["cat-file", "--batch"], "".join(name + "\n" for name in names).encode("utf-8")) if names else None
+    found, at = {}, 0
+    for name in names if out else []:
+        end = out.find(b"\n", at)
+        if end < 0:
+            break
+        line = out[at:end]
+        head = line.rsplit(b" ", 2)
+        at = end + 1
+        if len(head) == 3 and head[2].isdigit():  # "<id> <type> <size>", then that many bytes and a newline
+            size = int(head[2])
+            found[name] = (head[0].decode("ascii"), out[at:at + size])
+            at += size + 1
+        elif line.endswith((b" missing", b" ambiguous")):
+            found[name] = (None, None)
+        else:
+            break
+    return found
 
 
 class History(object):
@@ -216,6 +246,27 @@ class History(object):
         self._file_commits = None
         self._mainline = None
         self._blobs = {}
+        self._commits = {}
+
+    def preload(self, paths, shas):
+        """Fetch in one go what checking these tickets will ask for.
+
+        Starting git once per ticket takes many seconds in a project with
+        hundreds of them. Anything not fetched here is still read on demand.
+        """
+        if not self.ok:
+            return
+        wanted = {}
+        for path in paths:
+            commits = self.file_commits(path)
+            for sha, _stamp in commits[:2] + commits[-1:]:
+                wanted["%s:%s" % (sha, path)] = (sha, path)
+        commits = dict((sha + "^{commit}", sha) for sha in shas)
+        for name, (full, data) in git_objects(self.root, list(wanted) + list(commits)).items():
+            if name in commits:
+                self._commits[commits[name]] = full
+            else:
+                self._blobs[wanted[name]] = None if data is None else data.decode("utf-8", "replace")
 
     def file_commits(self, path):
         """Main-line commits that changed path, newest first: [(sha, unix time)].
@@ -311,11 +362,13 @@ class History(object):
         return found
 
     def resolves(self, sha):
-        return git(self.root, "cat-file", "-e", sha + "^{commit}") is not None
+        return self.full(sha) is not None
 
     def full(self, sha):
-        out = git(self.root, "rev-parse", "--verify", "-q", sha + "^{commit}")
-        return out.strip() if out else None
+        if sha not in self._commits:
+            out = git(self.root, "rev-parse", "--verify", "-q", sha + "^{commit}")
+            self._commits[sha] = out.strip() if out else None
+        return self._commits[sha]
 
 
 def is_doc_path(path):
@@ -435,12 +488,14 @@ class Project(object):
         folder = "docs/tickets"
         seen = {}
         merges = self.history.ticket_merges() if self.history.ok else {}
+        docs = []
         for name in self._list(folder):
             path = folder + "/" + name
-            if not name.endswith(".md") or os.path.isdir(os.path.join(self.root, path)):
-                continue
-            text = self._read(path) or ""
-            doc = Doc(path, text)
+            if name.endswith(".md") and not os.path.isdir(os.path.join(self.root, path)):
+                docs.append((name, path, Doc(path, self._read(path) or "")))
+        finished = [doc for _name, _path, doc in docs if doc.meta.get("status") in ("review", "done")]
+        self.history.preload([doc.path for doc in finished], set(sha for doc in finished for sha in SHA.findall(doc.text)))
+        for name, path, doc in docs:
             match = TICKET_NAME.match(name)
             if not match:
                 self._add("error", path, "file name is not NNN-short-name.md (three digits, lowercase, dashes)",

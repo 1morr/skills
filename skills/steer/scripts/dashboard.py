@@ -37,6 +37,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +49,7 @@ DEFAULT_PORT = 4777
 ASSETS = os.path.join(os.path.dirname(HERE), "assets")
 GRAPH_COMMITS = 150
 PATCH_LIMIT = 200000
+READERS = 4  # projects read at the same time; each one runs git, on a computer its user is working on
 IMAGE = re.compile(r"\.(png|jpe?g|webp|gif)$", re.I)
 TICKET_BRANCH = re.compile(r"(?:^|[^0-9A-Za-z])(?:ticket|t)[-_/]?(\d{3})(?![0-9])")
 NOISY_FILE = re.compile(r"(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|pubspec\.lock)$|\.lock$")
@@ -511,6 +513,9 @@ class State(object):
     start_repo = None
     cache = {}
     lock = threading.Lock()
+    reading = threading.Lock()  # held while the projects are being read
+    started = 0.0
+    last = None
 
 
 def repo_root(path):
@@ -568,8 +573,8 @@ def fingerprint(root):
 
 
 def all_state():
-    projects = []
-    for key, root in discover():
+    def one(project):
+        key, root = project
         mark = fingerprint(root)
         with State.lock:
             cached = State.cache.get(root)
@@ -584,8 +589,31 @@ def all_state():
         data["key"], data["mark"] = key, mark
         if not data.get("broken"):  # read on every poll: uncommitted work moves no ref, so the cache would not notice
             data["worktrees"] = worktrees(root)
-        projects.append(data)
-    return {"projects": projects, "now": int(time.time())}
+        return data
+
+    with ThreadPoolExecutor(max_workers=READERS) as pool:
+        return {"projects": list(pool.map(one, discover())), "now": int(time.time())}
+
+
+def current_state():
+    """all_state(), read once for all the requests that are waiting for it.
+
+    Several open tabs would otherwise each run the same git commands and slow one
+    another down. A reading that began before this request may have missed a
+    change, so only one that began after it is shared.
+    """
+    asked = time.monotonic()
+    with State.reading:
+        if State.last is None or State.started <= asked:
+            State.started = time.monotonic()
+            State.last = all_state()
+        return State.last
+
+
+def last_state():
+    """What was read last, with the present time; reads now only when there is nothing yet."""
+    last = State.last
+    return dict(last, now=int(time.time())) if last else current_state()
 
 
 # ---------------------------------------------------------------- http
@@ -648,7 +676,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"app": APP, "pid": os.getpid(), "source": SOURCE_HASH, "home": HERE,
                                                   "repos": list(State.extra)}))
             if parts == ["api", "state"]:
-                body = json.dumps(all_state(), ensure_ascii=False)
+                # ?last=1 is for a page that has nothing to show yet: it asks again right after for the present state
+                last = "last" in urllib.parse.parse_qs(url.query)
+                body = json.dumps(last_state() if last else current_state(), ensure_ascii=False)
                 tag = '"%s"' % hashlib.sha1(re.sub(r'"now": \d+', "", body).encode("utf-8")).hexdigest()[:16]
                 if self.headers.get("If-None-Match") == tag:
                     return self.send(304, b"", etag=tag)
@@ -789,6 +819,7 @@ def cmd_serve(port, repos):
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     print("dashboard: http://127.0.0.1:%d/" % server.server_address[1], flush=True)
+    threading.Thread(target=current_state, daemon=True).start()  # have a result ready before the page is opened
     try:
         server.serve_forever()
     except KeyboardInterrupt:

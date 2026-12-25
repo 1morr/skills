@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -314,6 +315,7 @@ class ServerTests(unittest.TestCase):
         dashboard.State.extra = [self.repo.root, self.other.root]
         dashboard.State.start_repo = None
         dashboard.State.cache = {}
+        dashboard.State.last = None
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), dashboard.Handler)
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever)
@@ -394,6 +396,43 @@ class ServerTests(unittest.TestCase):
         data = json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]
         self.assertNotEqual(data["mark"], first)
         self.assertEqual(data["say"], "do ticket 003")
+
+    def test_opening_the_page_shows_the_last_result_without_waiting_for_git(self):
+        self.get("/api/state")
+        self.repo.write("docs/STATUS.md", STATUS.replace("do ticket 002", "do ticket 003"))
+        gate, real = threading.Event(), dashboard.project_state
+        dashboard.project_state = lambda key, root: gate.wait(10) and real(key, root)
+        self.addCleanup(setattr, dashboard, "project_state", real)
+        self.addCleanup(gate.set)
+        slow = threading.Thread(target=self.get, args=("/api/state",))
+        slow.start()
+        last = json.loads(self.get("/api/state?last=1")[1].decode("utf-8"))
+        self.assertTrue(slow.is_alive())
+        self.assertEqual(last["projects"][0]["say"], "do ticket 002")
+        self.assertLess(abs(last["now"] - time.time()), 5)
+        gate.set()
+        slow.join()
+        self.assertEqual(json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]["say"], "do ticket 003")
+
+    def test_the_first_page_ever_waits_for_a_real_result(self):
+        data = json.loads(self.get("/api/state?last=1")[1].decode("utf-8"))
+        self.assertEqual([p["key"] for p in data["projects"]], ["pick-a-time"])
+
+    def test_requests_that_arrive_together_share_one_reading(self):
+        calls, real = [], dashboard.all_state
+
+        def counted():
+            calls.append(1)
+            time.sleep(0.5)
+            return real()
+        dashboard.all_state = counted
+        self.addCleanup(setattr, dashboard, "all_state", real)
+        threads = [threading.Thread(target=self.get, args=("/api/state",)) for _ in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertLessEqual(len(calls), 2, "one that was under way, and one for everybody who arrived during it")
 
     def test_uncommitted_work_in_another_checkout_shows_up_without_any_commit(self):
         side = os.path.join(self.repo.base, "side-002")

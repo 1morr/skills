@@ -399,6 +399,28 @@ class CommandLineTests(Base):
         shutil.rmtree(os.path.join(self.repo.root, ".git"))
         self.assertIn("warn  scripts/docs_check.py: not the same as the checker that is running", self.run_main()[1])
 
+    def test_the_number_of_git_runs_does_not_grow_with_finished_tickets(self):
+        def runs():
+            calls, real = [], subprocess.run
+            subprocess.run = lambda *args, **kwargs: calls.append(args) or real(*args, **kwargs)
+            try:
+                project = docs_check.Project(self.repo.root)
+            finally:
+                subprocess.run = real
+            self.assertNotIn("evidence-commit", [f.code for f in project.findings])
+            return len(calls)
+
+        self.repo.write("a.py", "1\n")
+        work = self.repo.commit("feat: a")
+        done = ticket(status="done", extra="reviewed: %s\n" % work[:10], evidence="- ran at %s" % work[:8])
+        self.repo.write("docs/tickets/011-b.md", done)
+        self.repo.commit("docs: one done")
+        few = runs()
+        for number in range(12, 32):
+            self.repo.write("docs/tickets/%03d-b.md" % number, done)
+        self.repo.commit("docs: many done")
+        self.assertEqual(runs(), few)
+
     def test_works_outside_git(self):
         shutil.rmtree(os.path.join(self.repo.root, ".git"))
         self.repo.write("docs/tickets/001-a.md", ticket(status="done", evidence="- ran at abc1234"))
