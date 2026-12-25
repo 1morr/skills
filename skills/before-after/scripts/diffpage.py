@@ -13,7 +13,7 @@ DIR/spec.json（路徑相對 DIR，而且要落在 DIR 裡面：兩邊都先複�
    "scope": {"before": "前是哪個狀態：哪個 commit、哪個檔、哪個時間點",
              "after": "後是哪個狀態",
              "note": "選填：沒列入什麼、哪一段拿不到而用什麼代替"},
-   "lead": "最該看哪幾處；#4 會變成跳到第 4 處的連結，前面自動加各類改動的數目",
+   "lead": "最該看哪幾處；#4 會變成跳到第 4 處的連結（issue #4、PR #4、repo#4 不會；其他字面的寫 \\#4），前面自動加各類改動的數目",
    "parts": [  # 依這個順序出現在頁面上；沒有的那一邊給 null
      {"kind": "doc", "label": "小標", "before": "before/a.docx", "after": "after/a.docx"},
      {"kind": "code", "label": "src/x.js", "before": "before/x.js", "after": "after/x.js", "only": [2]},
@@ -133,8 +133,22 @@ def read_md(text):
             blocks.append(("p", "\n".join(para), 0))
             del para[:]
 
+    fence = ""  # 圍欄代碼塊開頭的那串記號；在裡面時每一行都是內容，# 開頭的不是標題
     while i < len(lines):
         ln = lines[i]
+        mark = re.match(r"\s*(`{3,}|~{3,})", ln)
+        if fence or mark:
+            if not fence:
+                flush()
+                fence = mark.group(1)
+                para.append(ln)
+            else:
+                para.append(ln)
+                if mark and mark.group(1).startswith(fence) and not ln.strip().strip(fence[0]):
+                    fence = ""
+                    flush()
+            i += 1
+            continue
         head = re.match(r"(#{1,6})\s+(.*)", ln)
         if "|" in ln and i + 1 < len(lines) and re.match(r"\s*\|?\s*:?-+:?\s*(\||$)", lines[i + 1]):
             flush()
@@ -610,12 +624,19 @@ def build(spec, base):
     return page, "".join(body)
 
 
+# 「#4」指第 4 處改動。issue、PR、票的號碼和 repo#12 這種寫法照原樣留著：它們說的是別的東西
+REF = re.compile(r"(\\)?((?:\b(?:issues?|prs?|pull requests?|mrs?|tickets?)|票)\s*)?(?<![A-Za-z0-9_/&])#(\d+)", re.I)
+
+
 def link(text, total):
     def sub(m):
-        if not 1 <= int(m.group(1)) <= total:
-            raise Fail("#%s 不在改動清單裡（共 %d 處）" % (m.group(1), total))
-        return '<a href="#c%s">第 %s 處</a>' % (m.group(1), m.group(1))
-    return re.sub(r"#(\d+)", sub, esc(text))
+        slash, word, n = m.groups()
+        if slash or word:
+            return (word or "") + "#" + n
+        if not 1 <= int(n) <= total:
+            raise Fail("#%s 不在改動清單裡（共 %d 處）；要寫字面的 #%s，在 spec.json 裡寫成 \\\\#%s" % (n, total, n, n))
+        return '<a href="#c%s">第 %s 處</a>' % (n, n)
+    return REF.sub(sub, esc(text))
 
 
 def render(spec, page, body):

@@ -160,6 +160,17 @@ class TextTest(Case):
         self.assertIn("表 1 列 3 欄 2", text)
         self.assertIn("<del>2</del><ins>3</ins>", page)
 
+    def test_hash_lines_inside_a_code_fence_are_not_headings(self):
+        before = "# 安裝\n\n```sh\n# 先裝依賴\nmake deps\n\n# 再跑\nmake run\n```\n\n結束。\n"
+        blocks = diffpage.read_md(before)
+        self.assertEqual([b[2] for b in blocks], [1, 0, 0], "圍欄裡的 # 不是標題，空行也不把圍欄切開")
+        self.assertIn("# 先裝依賴", blocks[1][1])
+        self.assertIn("# 再跑", blocks[1][1])
+        code, text, page = self.diff_text(before, before.replace("make run", "make start"))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(page.count('id="c'), 1)
+        self.assertNotRegex(page, r"<h\d[^>]*>\s*(先裝依賴|再跑)")
+
     def test_inserted_column_counts_once_and_other_cells_are_still_compared(self):
         a = self.write("a.md", "| k | v |\n| --- | --- |\n| x | 1 |\n| y | 2 |\n")
         b = self.write("b.md", "| k | new | v |\n| --- | --- | --- |\n| x | p | 1 |\n| y | q | 3 |\n")
@@ -357,6 +368,19 @@ class SpecTest(Case):
         code, text, _ = self.run_spec(lead="看 #7", parts=[self.part])
         self.assertEqual(code, 1)
         self.assertIn("#7", text)
+
+    def test_issue_and_pr_numbers_are_not_links_to_changes(self):
+        lead = "#1 修掉 issue #1，對應 PR #42 和 acme/app#1；字面的 \\#1 照原樣"
+        code, text, page = self.run_spec(lead=lead, parts=[self.part])
+        self.assertEqual(code, 0, text)
+        top = page[page.index('class="lead"'):page.index("<main>")]
+        self.assertEqual(top.count('href="#c1"'), 1, "只有單獨寫的 #1 指到第 1 處")
+        self.assertIn("issue #1，對應 PR #42 和 acme/app#1；字面的 #1 照原樣", top)
+
+    def test_bad_number_says_how_to_write_a_literal_one(self):
+        code, text, _ = self.run_spec(lead="見 #42", parts=[self.part])
+        self.assertEqual(code, 1)
+        self.assertIn("\\\\#42", text, "spec.json 是 JSON，反斜線要寫兩個")
 
     def test_missing_file_is_reported(self):
         code, text, _ = self.run_spec(parts=[self.doc_part("nope.txt", self.b)])
