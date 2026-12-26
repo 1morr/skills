@@ -7,6 +7,9 @@
 #   neon runs Antigravity at medium effort. sonnet and opus run Claude Code and spend the
 #   user's Claude quota; there a leading "/<skill> " in the message is sent as "/<skill>-t "
 #   so the copy under test is the one invoked (see new.sh).
+#   Claude Code only runs the command when the message is a single line: a message of several
+#   lines arrives as pasted text and the skill never loads. Send the command line alone here,
+#   then the rest with chat.py say.
 # Model ids can be overridden with STEER_LAB_NEON, STEER_LAB_SONNET, STEER_LAB_OPUS.
 # Prints the Orca terminal handle. Talk to the run with chat.py.
 set -e
@@ -21,6 +24,10 @@ case "$who" in
   *) echo "agent must be neon, sonnet or opus" >&2; exit 2 ;;
 esac
 if [ "$who" != neon ]; then
+  case "$msg" in
+    /*"
+"*) echo "a slash command with more lines after it does not load the skill in Claude Code: send the command line alone, then the rest with chat.py say" >&2; exit 2 ;;
+  esac
   msg="$(printf '%s' "$msg" | python3 -c 'import re,sys; print(re.sub(r"^/([A-Za-z0-9-]+)(?=\s|$)", lambda m: "/" + m.group(1) + "-t", sys.stdin.read()), end="")')"
 fi
 orca agent launch "$@" --worktree "path:$LAB/$name" --prompt "$msg" --json | python3 -c "
