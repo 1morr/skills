@@ -1,11 +1,12 @@
 /* The dashboard's look. Black, white and grey; --need means "waiting on you" and nothing else; --bad means "cannot be read" and nothing else.
+   --found tints words that match a search and nothing else.
    Changes are coloured the way editors do it: --add for added lines, --del for removed ones. The commit graph gives each branch line its own --lane colour. */
 :root { --sans: -apple-system, BlinkMacSystemFont, "PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --size: 14px; --small: 12.5px; --big: 17px;
-  --paper: #fff; --ink: #0d0d0f; --soft: #5e5e66; --line: #d9d9dd; --line-strong: #8c8c96; --wash: #f2f2f4; --need: #5b34ad; --need-bg: #efe9fa; --bad: #c4201c;
+  --paper: #fff; --ink: #0d0d0f; --soft: #5e5e66; --line: #d9d9dd; --line-strong: #8c8c96; --wash: #f2f2f4; --need: #5b34ad; --need-bg: #efe9fa; --bad: #c4201c; --found: #ffe58a;
   --add: #1a7f37; --add-bg: #dafbe1; --add-strong: #9be9a8; --del: #cf222e; --del-bg: #ffebe9; --del-strong: #ffb3ad;
   --lane0: #0969da; --lane1: #bf3989; --lane2: #1a7f37; --lane3: #bc4c00; --lane4: #8250df; --lane5: #0e8a8a; --lane6: #9a6700; }
-[data-theme="dark"] { --paper: #0f0f11; --ink: #f0f0f2; --soft: #a2a2ab; --line: #2b2b30; --line-strong: #6b6b75; --wash: #1a1a1e; --need: #c4a8ff; --need-bg: #231a38; --bad: #ff6f64;
+[data-theme="dark"] { --paper: #0f0f11; --ink: #f0f0f2; --soft: #a2a2ab; --line: #2b2b30; --line-strong: #6b6b75; --wash: #1a1a1e; --need: #c4a8ff; --need-bg: #231a38; --bad: #ff6f64; --found: #6b5200;
   --add: #3fb950; --add-bg: #12261e; --add-strong: #1f6f37; --del: #f85149; --del-bg: #2d1416; --del-strong: #8c2a2a;
   --lane0: #58a6ff; --lane1: #f778ba; --lane2: #3fb950; --lane3: #f0883e; --lane4: #bc8cff; --lane5: #39c5cf; --lane6: #d29922; }
 *, *::before, *::after { box-sizing: border-box; }
@@ -280,7 +281,11 @@ a.proj:hover { background: var(--wash); } a.proj:hover .proj-name { text-decorat
 .timetable .c-title { padding-left: 12px; font-weight: 700; } .timetable thead th:nth-child(2) { padding-left: 12px; }
 .timetable .c-title a { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; } .c-title .num { font-variant-numeric: tabular-nums; }
 .timetable .c-track { width: 21em; padding-right: 18px; } .timetable .c-note { width: 24%; font-size: var(--small); color: var(--soft); }
-.t-row.s-done .c-title a { color: var(--ink); }
+/* finished tickets stay in the list, but lower and lighter than the work that is left */
+.t-row.s-done .c-title, .t-row.s-dropped .c-title { font-weight: 400; } .t-row.s-done .c-title a, .t-row.s-dropped .c-title a { color: var(--soft); text-decoration-thickness: 1px; text-decoration-color: var(--line-strong); }
+.timetable .t-row.s-done > :not(.c-phase), .timetable .t-row.s-dropped > :not(.c-phase) { padding-top: 3px; padding-bottom: 3px; }
+.t-row.s-done .stop i { background: var(--line-strong); } .t-row.s-done .stop::before { background: var(--line-strong); } .t-row.s-done .stop .at .mark-done { color: var(--soft); }
+.ready { color: var(--ink); font-weight: 700; } .waits { font-variant-numeric: tabular-nums; }
 .track, .track-head { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .track-head span { text-align: center; }
 .track { align-items: center; height: 22px; }
@@ -342,3 +347,29 @@ caption .hint { margin: 2px 0 2px; } .next-box > .hint { margin-top: 6px; }
 .term-tip strong { display: block; }
 .phase-list > li + li { margin-top: .9em; }
 .phase-list .md { color: var(--soft); max-width: 80ch; }
+
+/* search: a window over the page */
+::highlight(found) { background-color: var(--found); }
+.find mark { background: var(--found); color: inherit; }
+.find-open { display: inline-flex; gap: .6em; align-items: center; border: 1px solid currentColor; border-radius: 3px; padding: 2px 10px; font-weight: 600; opacity: .85; white-space: nowrap; } .find-open:hover { opacity: 1; }
+.find-open kbd { font: var(--small) var(--mono); opacity: .8; }
+.board-top { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+.find { width: min(760px, calc(100vw - 24px)); max-width: none; height: min(80vh, 820px); margin: 8vh auto auto; padding: 0; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); }
+.find[open] { display: flex; flex-direction: column; } .find::backdrop { background: rgb(0 0 0 / .45); }
+.find-top { display: flex; gap: 14px; align-items: center; padding: 10px 16px; border-bottom: 2px solid var(--ink); }
+.find-top input { flex: 1; min-width: 0; font: 600 var(--big)/1.4 var(--sans); color: inherit; background: none; border: 0; padding: 4px 0; outline: 0; } .find-top input::placeholder { color: var(--soft); font-weight: 400; }
+.find-top input::-webkit-search-cancel-button { display: none; }
+.find-close { color: var(--soft); font-size: var(--small); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; } .find-close:hover { color: var(--ink); }
+.find-count { padding: 8px 16px; font-size: var(--small); color: var(--soft); }
+.find-list { flex: 1; overflow-y: auto; padding: 0 0 12px; }
+.find-list h2 { font-size: var(--small); font-weight: 700; padding: 10px 16px 4px; } .find-list h2 span { color: var(--soft); font-weight: 400; margin-left: .6em; font-variant-numeric: tabular-nums; }
+.hit { display: block; padding: 7px 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .hit:hover, .hit:focus-visible { background: var(--wash); } .hit:focus-visible { outline-offset: -2px; }
+.hit-head { display: flex; gap: .5em; align-items: baseline; } .hit-head .mark { align-self: center; } .hit-title { font-weight: 600; flex: 1; min-width: 0; } .hit .num { color: var(--soft); }
+.hit-state { font-size: var(--small); color: var(--soft); max-width: 45%; text-align: right; } .hit-state.need { color: var(--need); }
+.hit-text { display: block; font-size: var(--small); color: var(--soft); } .hit-part { color: var(--ink); }
+.hit-more { margin: 4px 16px; font-size: var(--small); color: var(--soft); text-decoration: underline; text-underline-offset: 3px; } .hit-more:hover { color: var(--ink); }
+@media (max-width: 560px) {
+  .board-top { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 0 14px; } .find-open kbd { display: none; }
+  .find { margin-top: 12px; height: calc(100dvh - 24px); }
+  .t-row.s-done .c-track, .t-row.s-dropped .c-track { display: none; } .timetable .t-row.s-done .c-title { padding: 0; } .timetable .t-row.s-done, .timetable .t-row.s-dropped { padding: 4px 0; }
+}

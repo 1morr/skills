@@ -1,14 +1,15 @@
 // The dashboard page. Reads /api/state every few seconds and redraws; never writes anything.
 (function () {
   "use strict";
-  var S = { data: null, seen: null, changes: [], fresh: {}, open: {}, error: null, commits: {} };
+  var S = { data: null, seen: null, changes: [], fresh: {}, open: {}, error: null, commits: {}, index: {}, find: null };
   var STAGES = ["todo", "doing", "review", "done"];
   var STAGE_NAME = { todo: "待辦", doing: "實作中", review: "審查中", done: "完成", dropped: "不做了" };
   var WHO = { you: "你定的", together: "一起定的", agent: "agent 定的" };
   var FLAG = { "evidence-stale": "驗收改了，證據還沒重做", "evidence-missing": "完成了但沒有證據", "evidence-commit": "證據對不回 commit",
     "review-missing": "沒有審查紀錄", "review-none": "沒有經過獨立審查", "review-stale": "合併的不是審過的那一版", "merge-missing": "找不到合併紀錄",
     "ticket-phase": "沒有對到階段", "ticket-kind": "kind 只能寫 spike", "answer-missing": "探完路了但答案沒有記成決定", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂" };
-  var SEEN_KEY = "steer-dashboard-seen", THEME_KEY = "steer-dashboard-theme";
+  var SEEN_KEY = "steer-dashboard-seen", THEME_KEY = "steer-dashboard-theme", OPEN_KEY = "steer-dashboard-open";
+  try { S.open = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch (e) {}
 
   // ---------- small helpers
   function h(tag, attrs) {
@@ -66,6 +67,22 @@
   }
   function project(key) { return S.data.projects.filter(function (p) { return p.key === key; })[0]; }
   function ticket(p, n) { return p.tickets.filter(function (t) { return t.number === n; })[0]; }
+  // The tickets this one still waits for. A dropped ticket holds nothing up.
+  function unmet(p, t) { return (t.needs || []).map(function (n) { return ticket(p, n); }).filter(function (o) { return o && o !== t && o.status !== "done" && o.status !== "dropped"; }); }
+  function ready(p, t) { return t.status === "todo" && !hasError(t) && !t.waiting && !t.blocked && !unmet(p, t).length; }
+  // Tickets in the order the work goes: finished, in hand, ready to start, still waiting; inside each, what others need comes first.
+  // Numbers only say when a ticket was written, so they just settle ties. Tickets that need each other in a circle fall back to numbers.
+  function ordered(p) {
+    if (p.ordered) return p.ordered;
+    var left = p.tickets.slice(), known = {}, placed = {}, out = [], i;
+    left.forEach(function (t) { known[t.number] = true; });
+    var free = function (t) { return (t.needs || []).every(function (n) { return !known[n] || placed[n] || n === t.number; }); };
+    while (left.length) { i = left.findIndex(free); i = left.splice(Math.max(0, i), 1)[0]; placed[i.number] = true; out.push(i); }
+    var step = function (t) { return hasError(t) ? 1 : t.status === "done" ? 0 : t.status !== "todo" ? 1 : ready(p, t) ? 2 : 3; }, at = {};
+    out.forEach(function (t, k) { at[t.path] = [step(t), k]; });
+    p.ordered = out.sort(function (a, b) { return at[a.path][0] - at[b.path][0] || at[a.path][1] - at[b.path][1]; });
+    return p.ordered;
+  }
   function commitOf(p, sha) { return p.commits.filter(function (c) { return c.sha.indexOf(sha) === 0; })[0]; }
   function pendingDecisions(p) { return p.decisions.filter(function (d) { return d.by === "agent" && !d.ratified && d.status === "accepted"; }); }
   function ago(sec) {
@@ -90,7 +107,7 @@
   // The sentence the owner can say next: what the project wrote, else a guess from where things stand.
   function sayOf(p) {
     if (p.say) return { text: p.say, guessed: false };
-    var todo = p.tickets.filter(function (t) { return t.status === "todo"; })[0];
+    var todo = ordered(p).filter(function (t) { return t.status === "todo"; })[0];
     if (p.waiting.length) return { text: "/steer", guessed: true };
     if (p.tickets.some(function (t) { return t.status === "doing" || t.status === "review"; })) return { text: "/steer 繼續", guessed: true };
     return { text: todo ? "/steer 做票 " + todo.number : "/steer", guessed: true };
@@ -171,13 +188,13 @@
       h("td", { class: "c-no" }, w.ref && ticket(p, w.ref) ? link("/p/" + p.key + "/t/" + w.ref, "ref", w.ref) : (w.ref || "")), h("td", { class: "c-text", html: w.html }))); }); });
     var pending = [];
     list.forEach(function (p) { var n = pendingDecisions(p).length; if (n) pending.push(link("/p/" + p.key + "/decisions", null, n + " 個決定等你追認")); });
-    return h("div", {}, rows.length ? h("table", { class: "board need-board" }, h("caption", {}, "等你決定 " + rows.length + " 件", h("span", { class: "hint" }, "這一頁只能看。在這個項目的對話裡回答大腦；都照它的建議時說「照建議」。")), h("tbody", {}, rows))
+    return h("div", {}, rows.length ? h("table", { class: "board need-board", "data-at": "等你決定" }, h("caption", {}, "等你決定 " + rows.length + " 件", h("span", { class: "hint" }, "這一頁只能看。在這個項目的對話裡回答大腦；都照它的建議時說「照建議」。")), h("tbody", {}, rows))
       : h("p", { class: "calm" }, "沒有事在等你決定。"), pending.length ? h("p", { class: "ratify" }, mark("need", 12), pending) : null);
   }
   // What happens next, with the sentence to say on one line under it.
   function nextBox(p) {
     var s = sayOf(p);
-    return h("section", { class: "next-box" }, h("h2", {}, "下一步"),
+    return h("section", { class: "next-box", "data-at": "下一步" }, h("h2", {}, "下一步"),
       p.next ? h("div", { class: "md", html: p.next }) : h("p", { class: "calm" }, "項目沒有寫下一步。"),
       h("p", { class: "say" }, h("span", { class: "say-label" }, "下一句可以這樣說"), h("q", {}, s.text), copyButton(s.text)),
       h("p", { class: "hint" }, "這是大腦上次停下時替你寫好的一句。貼到這個項目的對話裡就會接著做；想做別的，照自己的意思說就行。"),
@@ -196,6 +213,11 @@
     if (t.spike) note.push(h("span", { class: "tag" }, "探路票"));
     if (t.waiting) note.push(h("span", { class: "tag need" }, "等你決定"));
     else if (t.blocked) note.push(h("span", {}, "卡住：" + t.blocked));
+    if (t.status === "todo") {
+      var u = unmet(p, t), more = u.length - 3;
+      if (u.length) note.push(h("span", { class: "waits" }, "等 ", u.slice(0, 3).map(function (o, i) { return [i ? "、" : null, link("/p/" + p.key + "/t/" + o.number, "ref", o.number)]; }), more > 0 ? " 和另外 " + more + " 張" : null));
+      else if (ready(p, t)) note.push(h("span", { class: "ready" }, "可以開始"));
+    }
     if ((t.status === "doing" || t.status === "review") && t.last) note.push(h("span", {}, "最後動靜 " + ago(t.last)));
     if (t.commits.length) note.push(h("span", {}, t.commits.length + " commit" + (shots ? " · 圖 " + shots : "")));
     if (t.afterFact) note.push(h("span", {}, "事後補記"));
@@ -204,29 +226,35 @@
       h("td", { class: "c-track" }, track(t)),
       h("td", { class: "c-note" }, note, freshTag(p, t.number), findings(t.findings)));
   }
-  // The timetable: one phase per block, one ticket per line. Finished phases fold away once a project has many tickets.
+  // The timetable: one phase per block, one ticket per line, in the order the work goes. A phase folds up only once all of it is finished,
+  // so what is finished in a phase still going on stays in sight; what the owner folds or unfolds by hand is remembered.
   function board(p) {
-    var live = p.tickets.filter(function (t) { return t.status !== "dropped"; }), many = live.length > 10;
+    var all = ordered(p), live = all.filter(function (t) { return t.status !== "dropped"; });
     var groups = p.phases.map(function (ph) { return { id: "ph" + ph.number, name: ph.number + ". " + ph.name, list: live.filter(function (t) { return String(t.phase) === String(ph.number); }) }; });
     var loose = live.filter(function (t) { return !p.phases.some(function (ph) { return String(ph.number) === String(t.phase); }); });
     if (loose.length) groups.push({ id: "phx", name: "沒有對到階段", list: loose });
-    var dropped = p.tickets.filter(function (t) { return t.status === "dropped"; });
+    var dropped = all.filter(function (t) { return t.status === "dropped"; });
     if (dropped.length) groups.push({ id: "dropped", name: "不做了", list: dropped, quiet: true });
-    var toggle = function (id, open, label) {
-      return h("td", { colspan: 3, class: "fold" }, h("button", { type: "button", "aria-expanded": String(open), on: { click: function () { S.open[id] = !open; draw(true); } } }, mark("chev", 12), label));
+    var fold = function (id, open, usual, label, list) {
+      var lacking = open ? 0 : list.filter(function (t) { return t.findings.length; }).length, news = !open && list.some(function (t) { return S.fresh[p.key + ":" + t.number]; });
+      return h("td", { colspan: 3, class: "fold" }, h("button", { type: "button", "data-fold": id, "aria-expanded": String(open), on: { click: function () {
+        if (open === usual) S.open[id] = !open; else delete S.open[id];
+        try { localStorage.setItem(OPEN_KEY, JSON.stringify(S.open)); } catch (e) {}
+        draw(true);
+        Array.prototype.forEach.call(document.querySelectorAll("[data-fold]"), function (b) { if (b.getAttribute("data-fold") === id) b.focus({ preventScroll: true }); });
+      } } }, mark("chev", 12), h("span", { class: "fold-label" }, label), lacking ? [mark("warn", 12), lacking + " 張有要補的地方"] : null, news ? h("span", { class: "fresh" }, mark("new", 10), "剛更新") : null));
     };
-    return h("table", { class: "board timetable" }, h("caption", {}, "每張票做到哪"),
+    return h("table", { class: "board timetable" }, h("caption", {}, "每張票做到哪", h("span", { class: "hint" }, "每個階段由上到下：做完、進行中、可以開始、還在等別張票。票號只是開票的先後。")),
       h("thead", {}, h("tr", {}, h("th", { class: "c-phase" }, "階段"), h("th", {}, "票"),
         h("th", { class: "c-track" }, h("div", { class: "track-head" }, STAGES.map(function (s) { return h("span", {}, STAGE_NAME[s]); }))), h("th", { class: "c-note" }, "狀況"))),
       groups.map(function (g) {
-        var n = g.list.length, done = g.list.filter(function (t) { return t.status === "done"; }).length, id = p.key + ":" + g.id, open = !!S.open[id];
-        var quiet = g.quiet ? g.list : many ? g.list.filter(function (t) { return t.status === "done" && !t.findings.length && !S.fresh[p.key + ":" + t.number]; }) : [];
-        if (!g.quiet && quiet.length < 4) quiet = [];
-        var shown = open ? g.list : g.list.filter(function (t) { return quiet.indexOf(t) < 0; });
-        var cell = h("th", { class: "c-phase", scope: "rowgroup", rowspan: Math.max(1, shown.length + (quiet.length ? 1 : 0)) }, h("span", { class: "ph-name" }, g.name), n && !g.quiet ? h("span", { class: "ph-count" }, done + "/" + n + " 張") : null);
+        var n = g.list.length, id = p.key + ":" + g.id, past = g.quiet ? g.list : g.list.filter(function (t) { return t.status === "done" && !hasError(t); });
+        var rest = g.list.filter(function (t) { return past.indexOf(t) < 0; }), usual = !g.quiet && rest.length > 0, open = id in S.open ? S.open[id] : usual;
+        var shown = (open ? past : []).concat(rest);
+        var cell = h("th", { class: "c-phase", scope: "rowgroup", rowspan: Math.max(1, shown.length + (past.length ? 1 : 0)) }, h("span", { class: "ph-name" }, g.name), n && !g.quiet ? h("span", { class: "ph-count" }, past.length + "/" + n + " 張") : null);
         if (!n) return h("tbody", {}, h("tr", {}, cell, h("td", { colspan: 3, class: "uncut" }, "還沒切票")));
-        var rows = shown.map(function (t, i) { return ticketRow(p, t, i ? null : cell); });
-        if (quiet.length) rows.push(h("tr", {}, shown.length ? null : cell, toggle(id, open, (open ? "收起" : "展開") + (g.quiet ? "這 " : "已完成的 ") + quiet.length + " 張票")));
+        var rows = shown.map(function (t, i) { return ticketRow(p, t, i || past.length ? null : cell); });
+        if (past.length) rows.unshift(h("tr", { class: "fold-row" }, cell, fold(id, open, usual, g.quiet ? "不做了的 " + n + " 張票" : rest.length ? "已完成 " + past.length + " 張票" : "全部完成，" + n + " 張票", past)));
         return h("tbody", {}, rows);
       }));
   }
@@ -318,14 +346,14 @@
   }
 
   // ---------- detail pages
-  function row(label, body, cls) { return h("section", { class: "row " + (cls || "") }, h("h3", {}, label), h("div", { class: "row-body" }, body)); }
+  function row(label, body, cls) { return h("section", { class: "row " + (cls || ""), "data-at": typeof label === "string" ? label : null }, h("h3", {}, label), h("div", { class: "row-body" }, body)); }
   function ratio(addN, delN, total) {
     var w = total ? Math.max(4, Math.round(100 * (addN + delN) / total)) : 100;
     return h("span", { class: "ratio", title: "加 " + addN + " 行，減 " + delN + " 行", style: "width:" + w + "%" }, h("i", { class: "plus", style: "flex:" + (addN || 0.0001) }), h("i", { class: "minus", style: "flex:" + (delN || 0.0001) }));
   }
   function decisionItem(d, quiet) {
     var pending = d.by === "agent" && !d.ratified && d.status === "accepted";
-    return h("details", { class: "decision" + (pending ? " pending" : "") }, h("summary", {}, mark("chev", 12), h("span", { class: "num" }, d.number), h("span", { class: "d-title" }, titled(d.title)),
+    return h("details", { class: "decision" + (pending ? " pending" : ""), "data-at": "decision " + d.number }, h("summary", {}, mark("chev", 12), h("span", { class: "num" }, d.number), h("span", { class: "d-title" }, titled(d.title)),
       h("span", { class: "who" }, hasError(d) ? [mark("bad", 10), "格式讀不懂"] : pending ? [mark("need", 10), quiet === true ? "" : "agent 定的，等你追認"] : (WHO[d.by] || "") + (d.by === "agent" && d.ratified ? "，你追認了" : ""))),
       findings(d.findings), d.raw ? raw(d.raw) : h("div", { class: "md", html: d.html }));
   }
@@ -508,7 +536,7 @@
   function docPage(htmlText, empty) { return h("article", { class: "detail" }, htmlText ? h("div", { class: "md", html: htmlText }) : h("p", { class: "missing" }, empty)); }
   function retrosPage(p) {
     if (!p.retros.length) return h("p", { class: "missing" }, "還沒有做過回顧。");
-    return h("article", { class: "detail" }, p.retros.map(function (r, i) { return h("details", { class: "decision", open: i === 0 ? "" : null }, h("summary", {}, mark("chev", 12), h("span", { class: "num" }, r.date || "日期讀不懂"), h("span", { class: "d-title" }, titled(r.title))), h("div", { class: "md", html: r.html })); }));
+    return h("article", { class: "detail" }, p.retros.map(function (r, i) { return h("details", { class: "decision", "data-at": "retro " + r.name, open: i === 0 ? "" : null }, h("summary", {}, mark("chev", 12), h("span", { class: "num" }, r.date || "日期讀不懂"), h("span", { class: "d-title" }, titled(r.title))), h("div", { class: "md", html: r.html })); }));
   }
   function drawnPage(doc, missing, noDiagram) {
     if (!doc) return h("p", { class: "missing" }, mark("warn", 12), missing);
@@ -574,7 +602,7 @@
   function tryRows(p) {
     var list = p["try"] || [];
     if (!list.length) return null;
-    return h("table", { class: "board try-board" }, h("caption", {}, "現在可以試"), h("tbody", {}, list.map(function (t) {
+    return h("table", { class: "board try-board", "data-at": "現在可以試" }, h("caption", {}, "現在可以試"), h("tbody", {}, list.map(function (t) {
       return h("tr", {}, h("td", { class: "c-no" }, t.ref && ticket(p, t.ref) ? link("/p/" + p.key + "/t/" + t.ref, "ref", t.ref) : (t.ref || "")), h("td", { class: "c-text", html: t.html }));
     })));
   }
@@ -683,6 +711,167 @@
     } catch (error) { return fail(); }
   }
 
+  // ---------- search: everything the page already holds, not only what is on screen
+  var KINDS = ["票", "決定", "文件", "現況", "回顧", "commit"], BLOCK = "p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre, figcaption, summary, section, tr, div";
+  function plain(htmlText) {
+    var t = document.createElement("template");
+    t.innerHTML = String(htmlText || "").replace(/<br>|<\/(?:p|li|td|th|tr|h\d|blockquote|pre|figcaption|div)>/g, " $&");
+    return t.content.textContent.replace(/\s+/g, " ").trim();
+  }
+  // One entry per thing that can be opened: parts are [label, text], and the label is also where on the page to land.
+  function entries(p) {
+    if (p.broken) return [];
+    if (S.index[p.key] && S.index[p.key].mark === p.mark) return S.index[p.key].list;
+    var out = [], base = "/p/" + p.key, put = function (kind, to, title, parts, more) {
+      var e = { kind: kind, to: base + to, title: title, parts: parts.filter(function (x) { return x[1]; }) }, k;
+      for (k in more) e[k] = more[k];
+      e.all = [e.number || "", title].concat(e.parts.map(function (x) { return x[1]; })).join("\n").toLowerCase(); out.push(e);
+    };
+    ordered(p).forEach(function (t) {
+      put("票", "/t/" + t.number, t.title.replace(/`/g, ""), [["", plain(t.lead)], ["你的原話", plain(t.request)], [t.spike ? "怎樣算有答案" : "做完的樣子", plain(t.done)], ["怎麼做", plain(t.approach)],
+        ["參考", plain(t.references)], ["要小心", plain(t.risk)], ["卡住", t.blocked ? String(t.blocked) : ""], [t.spike ? "答案的依據" : "驗收的證據", plain(t.evidence)]]
+        .concat(t.more.map(function (m) { return [m.name, plain(m.html)]; }), [["原文", t.raw || ""]]), { number: t.number, mark: ticketKind(t), state: stateWord(t) });
+    });
+    p.decisions.forEach(function (d) {
+      if (d.status === "superseded") return;
+      var asks = d.by === "agent" && !d.ratified;
+      put("決定", "/decisions", d.title.replace(/`/g, ""), [["", d.raw || plain(d.html)]], { number: d.number, at: "decision " + d.number, mark: asks ? "need" : null, state: asks ? "等你追認" : WHO[d.by] || "" });
+    });
+    [["產品", "/product", p.product], ["架構", "/architecture", p.architecture && p.architecture.html], ["詞彙", "/glossary", p.glossary], ["調查", "/research", p.research],
+      ["流程", "/workflow", p.workflow && p.workflow.html], ["變更紀錄", "/changelog", p.changelog]].forEach(function (doc) {
+      if (!doc[2]) return;
+      var t = document.createElement("template"), part = null, flush = function () { if (part && (part.text || part.head)) put("文件", doc[1], doc[0] + (part.head ? "：" + part.head : ""), [["", part.text]], { child: part.child }); };
+      t.innerHTML = doc[2];
+      Array.prototype.forEach.call(t.content.children, function (el, i) {
+        var head = /^H\d$/.test(el.tagName);
+        if (head || !part) { flush(); part = { head: head ? plain(el.innerHTML) : "", text: "", child: i }; }
+        if (!head) part.text += (part.text ? " " : "") + plain(el.outerHTML);
+      });
+      flush();
+    });
+    if (p.next) put("現況", "", "下一步", [["", plain(p.next)]], { at: "下一步" });
+    [["等你決定", p.waiting.map(function (w) { return w.html; })], ["現在可以試", (p["try"] || []).map(function (x) { return x.html; })], ["還沒驗證", p.unverified]].forEach(function (g) {
+      g[1].forEach(function (x) { put("現況", "", g[0], [["", plain(x)]], { at: g[0], mark: g[0] === "等你決定" ? "need" : null }); });
+    });
+    p.phases.forEach(function (ph) { put("現況", "/overview", "階段 " + ph.number + ". " + ph.name, [["", plain(ph.html)]], { at: "做到哪裡" }); });
+    p.retros.forEach(function (r) { put("回顧", "/retros", (r.date ? r.date + " " : "") + r.title.replace(/`/g, ""), [["", plain(r.html)]], { at: "retro " + r.name }); });
+    p.commits.forEach(function (c) { put("commit", "/c/" + c.sha.slice(0, 12), c.subject, [], { sha: c.sha, state: day(c.time) }); });
+    S.index[p.key] = { mark: p.mark, list: out };
+    return out;
+  }
+  function wordsOf(query) { return query.toLowerCase().split(/\s+/).filter(Boolean); }
+  // Every word has to appear. A ticket or commit number goes first, then titles, then the text.
+  function lookup(projects, query) {
+    var words = wordsOf(query), found = [];
+    if (!words.length) return found;
+    var number = words.length === 1 && /^\d{1,4}$/.test(words[0]) ? Number(words[0]) : null, sha = words.length === 1 && /^[0-9a-f]{7,40}$/.test(words[0]) ? words[0] : null;
+    projects.forEach(function (p) {
+      entries(p).forEach(function (e) {
+        var exact = (number !== null && e.number && Number(e.number) === number) || (sha && e.sha && e.sha.indexOf(sha) === 0), title = e.title.toLowerCase();
+        if (!exact && !words.every(function (w) { return e.all.indexOf(w) !== -1; })) return;
+        found.push({ p: p, e: e, rank: exact ? 0 : words.every(function (w) { return title.indexOf(w) !== -1; }) ? 1 : 2, i: found.length });
+      });
+    });
+    return found.sort(function (a, b) { return a.rank - b.rank || a.i - b.i; });
+  }
+  function spans(text, words) {
+    var low = text.toLowerCase(), hits = [], out = [];
+    words.forEach(function (w) { for (var i = low.indexOf(w); i !== -1; i = low.indexOf(w, i + w.length)) hits.push([i, i + w.length]); });
+    hits.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; }).forEach(function (x) { var last = out[out.length - 1]; if (last && x[0] <= last[1]) last[1] = Math.max(last[1], x[1]); else out.push(x); });
+    return out;
+  }
+  function lit(text, words) {
+    var out = [], last = 0;
+    spans(text, words).forEach(function (x) { out.push(text.slice(last, x[0]), h("mark", {}, text.slice(x[0], x[1]))); last = x[1]; });
+    return out.concat(text.slice(last));
+  }
+  // The part of an entry that holds most of the words: what to quote, and where to land.
+  function bestPart(e, words) {
+    var best = null, most = 0;
+    e.parts.forEach(function (x) { var low = x[1].toLowerCase(), n = words.filter(function (w) { return low.indexOf(w) !== -1; }).length; if (n > most) { most = n; best = x; } });
+    return best;
+  }
+  function hitRow(hit, words, everywhere) {
+    var e = hit.e, part = bestPart(e, words), quote = null, from;
+    if (part) { from = Math.max(0, spans(part[1], words)[0][0] - 24); quote = (from ? "…" : "") + part[1].slice(from, from + 130) + (part[1].length > from + 130 ? "…" : ""); }
+    else if (e.parts[0]) quote = e.parts[0][1].slice(0, 130) + (e.parts[0][1].length > 130 ? "…" : "");
+    return h("li", {}, h("a", { href: "#" + e.to, class: "hit", on: { click: function (event) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      S.find = { hash: "#" + e.to, words: words, at: e.at || (part && part[0]) || null, child: e.child, landed: false };
+      finder.close();
+      if (location.hash === S.find.hash) draw(true); else location.hash = S.find.hash;
+    } } }, h("span", { class: "hit-head" }, e.mark ? mark(e.mark, 12) : null, e.number ? h("span", { class: "num" }, lit(e.number, words)) : null, h("span", { class: "hit-title" }, lit(e.title, words)),
+        h("span", { class: "hit-state" + (e.mark === "need" ? " need" : "") }, [everywhere ? hit.p.name : null, e.state].filter(Boolean).join(" · "))),
+      quote ? h("span", { class: "hit-text" }, part && part[0] ? h("span", { class: "hit-part" }, part[0] + "：") : null, lit(quote, words)) : null));
+  }
+  // The search window lives outside the page: the page is redrawn whenever a project changes, which would cut off typing.
+  var finder = (function () {
+    var box, input, count, list, scope = [], all = {}, shown = null;
+    function results() {
+      var query = input.value, words = wordsOf(query);
+      if (shown === query) return;
+      shown = query; list.textContent = ""; list.scrollTop = 0;
+      if (!words.length) { count.textContent = "搜得到票的全部內文、決定、各份文件、回顧和最近 150 個 commit 的標題；搜不到代碼和證據檔的內容。幾個詞用空格分開，要全部出現才算。"; return; }
+      var found = lookup(scope, query), everywhere = scope.length > 1;
+      count.textContent = found.length ? found.length + " 筆" : "沒有找到「" + query.trim() + "」。";
+      KINDS.forEach(function (kind) {
+        var hits = found.filter(function (x) { return x.e.kind === kind; }), keep = all[kind] ? hits.length : 8;
+        if (!hits.length) return;
+        add(list, h("section", {}, h("h2", {}, kind, h("span", {}, String(hits.length))), h("ul", {}, hits.slice(0, keep).map(function (x) { return hitRow(x, words, everywhere); })),
+          hits.length > keep ? h("button", { type: "button", class: "hit-more", on: { click: function () { var y = list.scrollTop; all[kind] = true; shown = null; results(); list.scrollTop = y; input.focus(); } } }, "其餘 " + (hits.length - keep) + " 筆") : null));
+      });
+    }
+    function build() {
+      input = h("input", { type: "search", autocomplete: "off", spellcheck: "false", enterkeyhint: "search", on: {
+        input: function (e) { if (!e.isComposing) { all = {}; results(); } }, compositionend: function () { all = {}; results(); } } });
+      count = h("p", { class: "find-count", "aria-live": "polite" }); list = h("div", { class: "find-list" });
+      box = h("dialog", { class: "find", "aria-label": "搜尋", on: { click: function (e) { if (e.target === box) box.close(); }, keydown: function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
+        var hits = Array.prototype.slice.call(list.querySelectorAll("a.hit")), at = hits.indexOf(document.activeElement);
+        if (e.key === "Enter" && e.target === input && hits[0]) { e.preventDefault(); hits[0].click(); }
+        else if (e.key === "ArrowDown" && hits[at + 1]) { e.preventDefault(); hits[at + 1].focus(); }
+        else if (e.key === "ArrowUp" && at !== -1) { e.preventDefault(); (hits[at - 1] || input).focus(); }
+      } } }, h("div", { class: "find-top" }, input, h("button", { type: "button", class: "find-close", on: { click: function () { box.close(); } } }, "關閉")), count, list);
+      document.body.appendChild(box);
+    }
+    return { open: function () {
+      if (!S.data) return;
+      if (!box) build();
+      var p = route().p, name = p ? "搜尋 " + p.name : "搜尋全部項目";
+      scope = p ? [p] : S.data.projects; shown = null; all = {};
+      input.setAttribute("placeholder", name); input.setAttribute("aria-label", name);
+      if (!box.open) box.showModal();
+      results(); input.focus(); input.select();
+    }, close: function () { if (box && box.open) box.close(); } };
+  })();
+  // After a result is opened: tint the words on the page and, the first time, scroll to the part that matched.
+  function land(app) {
+    var f = S.find, tints = window.CSS && CSS.highlights;
+    if (tints) CSS.highlights.delete("found");
+    if (!f) return;
+    if (f.hash !== location.hash) { S.find = null; return; }
+    var content = app.querySelector(".content"), root = content, start = null, ranges = [];
+    if (!content) return;
+    if (f.at) Array.prototype.forEach.call(content.querySelectorAll("[data-at]"), function (el) { if (root === content && el.getAttribute("data-at") === f.at) root = el; });
+    if (f.child !== undefined) start = (content.querySelector(".detail > .md") || content).children[f.child] || null;
+    if (!f.landed) for (var el = root; el && el !== app; el = el.parentElement) if (el.tagName === "DETAILS") el.open = true;
+    var nodes = [], text = "", last = null, walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = walker.nextNode())) {
+      if (n.parentNode.closest("svg")) continue;
+      var block = n.parentNode.closest(BLOCK); if (block !== last) text += "\n"; last = block;
+      nodes.push([text.length, n]); text += n.nodeValue;
+    }
+    var place = function (at, end) { for (var i = nodes.length - 1; i >= 0; i--) if (end ? nodes[i][0] < at : nodes[i][0] <= at) return [nodes[i][1], at - nodes[i][0]]; };
+    spans(text, f.words).forEach(function (x) { var a = place(x[0]), b = place(x[1], true), r = document.createRange(); r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]); ranges.push(r); });
+    if (tints) { var tint = new Highlight(); ranges.forEach(function (r) { tint.add(r); }); CSS.highlights.set("found", tint); }
+    if (f.landed) return;
+    f.landed = true;
+    var after = function (r) { return !start || start.contains(r.startContainer) || (start.compareDocumentPosition(r.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING); };
+    var goal = ranges.filter(function (r) { return root.contains(r.startContainer) && after(r); })[0] || (root !== content || start ? null : ranges[0]) || start || root;
+    if (goal !== content) window.scrollTo(0, goal.getBoundingClientRect().top + window.scrollY - 120);
+  }
+
   // ---------- shell
   function themeButton() {
     return h("button", { class: "theme", type: "button", on: { click: function () {
@@ -713,7 +902,7 @@
     D.projects.forEach(function (p) { if (p.commits && p.commits[0]) latest = Math.max(latest, p.commits[0].time); });
     var top = h("header", { class: "board-top" }, link("/", "brand", "項目現況"),
       r.p ? h("span", { class: "top-name" }, r.p.name) : h("span", { class: "top-meta" }, D.projects.length + " 個項目" + (latest ? " · 最後變動 " + ago(latest) : "")),
-      r.p && D.projects.length > 1 ? switcher(r.p) : null, themeButton());
+      D.projects.length ? h("button", { class: "find-open", type: "button", on: { click: function () { finder.open(); } } }, "搜尋", h("kbd", {}, "/")) : null, r.p && D.projects.length > 1 ? switcher(r.p) : null, themeButton());
     if (!D.projects.length) body = h("div", { class: "empty" }, h("h1", {}, "還沒有項目"), h("p", {}, "這裡會列出每一個有 docs/STATUS.md 的 repo。在一個項目裡叫大腦開工，它就會出現在這裡。"));
     else if (r.view === "home") body = homeList(D.projects);
     else if (r.view === "missing") body = h("p", { class: "missing" }, mark("bad", 12), "找不到這個項目，它可能已經不在清單上。");
@@ -732,7 +921,7 @@
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
     else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
-      r.p.unverified.length ? h("table", { class: "board plain" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
+      r.p.unverified.length ? h("table", { class: "board plain", "data-at": "還沒驗證" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
     return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
       h("main", {}, r.p && !r.p.broken && r.view !== "missing" ? tabs(r) : null, h("div", { class: "content view-" + r.view }, body), r.p ? legend() : null)];
   }
@@ -749,6 +938,7 @@
     if (openDetails) Array.prototype.forEach.call(app.querySelectorAll("details"), function (d, i) { if (openDetails[i]) d.open = true; });
     if (openFiles && openFiles.some(Boolean)) setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll("button.file"), function (b, i) { if (openFiles[i]) b.click(); }); }, 60);
     window.scrollTo(0, same || keepScroll ? y : 0); lastRoute = location.hash;
+    land(app);
   }
   var etag = null;
   // The first request takes what the server read last, so the page has something to show at once; the next one, right after, brings it up to date.
@@ -778,7 +968,8 @@
   document.addEventListener("mouseout", function (e) { var t = tip(); if (e.target.closest && e.target.closest(".term") && t && !t.getAttribute("data-pinned")) hideTip(); });
   document.addEventListener("focusin", function (e) { if (e.target.classList && e.target.classList.contains("term")) showTip(e.target, false); });
   document.addEventListener("focusout", function (e) { var t = tip(); if (e.target.classList && e.target.classList.contains("term") && t && !t.getAttribute("data-pinned")) hideTip(); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideTip(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideTip();
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); finder.open(); } });
   var resizing = null;
   window.addEventListener("resize", function () { clearTimeout(resizing); resizing = setTimeout(function () { if (route().view === "architecture" || route().view === "workflow" || route().view === "overview") draw(true); }, 200); });
   poll();
