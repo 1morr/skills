@@ -4,20 +4,28 @@
 
 ## 安裝
 
-clone 下來，在 repo 的資料夾裡用連結裝；之後 `git pull` 就是更新：
+```
+npx skills add 1morr/skills -g
+```
+
+它會問要裝哪幾個、裝給哪些 agent。`-g` 是裝到你的家目錄，所有項目都用得到；不加就只裝進目前這個項目。三個都裝、不要問：
+
+```
+npx skills add 1morr/skills -g --skill '*' -a claude-code -a codex -a antigravity -y
+```
+
+裝完開新的對話。Claude Code 和 Antigravity 用 `/steer`，Codex 用 `$steer`。更新用 `npx skills update -g`，卸載用 `npx skills remove -g`。
+
+要改這些 skill 的話，clone 下來用連結裝，repo 裡改了馬上生效：
 
 ```
 git clone https://github.com/1morr/skills && cd skills
 mkdir -p ~/.agents/skills ~/.claude/skills
-ln -s "$PWD/skills/steer" ~/.agents/skills/steer
-ln -s "$PWD/skills/before-after" ~/.agents/skills/before-after
-ln -s ../../.agents/skills/steer ~/.claude/skills/steer
-ln -s ../../.agents/skills/before-after ~/.claude/skills/before-after
-ln -s "$PWD/skills/bakeoff" ~/.agents/skills/bakeoff
-ln -s ../../.agents/skills/bakeoff ~/.claude/skills/bakeoff
+for name in steer bakeoff before-after; do
+  ln -s "$PWD/skills/$name" ~/.agents/skills/$name
+  ln -s ../../.agents/skills/$name ~/.claude/skills/$name
+done
 ```
-
-裝完開新的對話。Claude Code 和 Antigravity 用 `/steer`，Codex 用 `$steer`。刪掉這些連結就是卸載。
 
 ## steer
 
