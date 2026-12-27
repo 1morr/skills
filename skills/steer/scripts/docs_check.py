@@ -17,17 +17,20 @@
 error 是格式讀不懂；warn 是檔案讀得懂，但資料缺了或過期了。
 ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時，多印一行 warn（checker-copy）：
 項目裡的那一份落後了，或被改過。
+改了代碼、只有 `Evidence:` 而沒有 `Reviewed: <審過的 sha>` 或 `Reviewed: no` 的 commit 合成一行 warn（review-unsaid），
+從最新的 `Reconciled:` 之後算起。
 
 --direct 的輸出：一行一個 commit，舊的在前。
   <短 sha><TAB><日期><TAB><作者><TAB><標題>
 主分支（HEAD 的 first-parent 線）上的 commit，符合下面任何一項就算交代過：
-結尾有 `Ticket:` 或 `Evidence:` 這種 trailer；只改了 Markdown 或 docs/ 底下的檔；
+訊息裡有一行以 `Ticket:` 或 `Evidence:` 開頭（合併 commit 也看它帶進來的那幾個）；只改了 Markdown 或 docs/ 底下的檔；
 或者它在最新一個 `Reconciled: <sha>` 指到的 commit 之前（含那一個）。
 
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
   docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try 可有可無）
   docs/ISSUES.md               標題：## <n>: <問題>；下面的欄位：- status:（open、fixed、closed）、- from:（you、agent）、- ticket:；
                                > 開頭的是原話。沒有這個檔是 warn
+  docs/WORKFLOW.md             只看有沒有這個檔，沒有是 warn
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
   docs/tickets/NNN-slug.md     檔頭：status、phase、feature、reviewed、blocked、needs、risk、kind（只有 spike）、retro（只有 no）
                                標題：# <票名>（它下面第一段是給用戶看的說明）、## Request、## Done when、## Evidence、
@@ -62,6 +65,9 @@ ISSUE_FIELD = re.compile(r"^[-*]\s+(status|from|ticket)\s*[:：]\s*(.*)$")
 SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])")
 REF = re.compile(r"^\[(\d{3,4})\]")
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$")
+# Read anywhere in the message: git itself only sees trailers in the last paragraph, and a tool that adds its own there hides them.
+TRAILER = re.compile(r"^(Ticket|Evidence|Issue|Reviewed|Reconciled):\s*(\S.*)$", re.I | re.M)
+GIT_FILES = (".gitignore", ".gitattributes")  # nobody reviews these for what the product does
 GIT_TIMEOUT = 20
 
 
@@ -340,17 +346,12 @@ class History(object):
         if self._mainline is None:
             self._mainline = []
             if self.ok:
-                fmt = "%x1e%H%x1f%P%x1f%cs%x1f%an%x1f%s%x1f%(trailers:only,unfold)%x1f%ct%x1f"
+                fmt = "%x1e%H%x1f%P%x1f%cs%x1f%an%x1f%s%x1f%B%x1f%ct%x1f"
                 out = git(self.root, "log", "--first-parent", "-m", "--name-only", "--format=" + fmt) or ""
                 for block in out.split("\x1e"):
                     parts = block.split("\x1f")
                     if len(parts) < 8:
                         continue
-                    trailers = {}
-                    for row in parts[5].splitlines():
-                        match = KEY.match(row.strip())
-                        if match:
-                            trailers.setdefault(match.group(1).lower(), []).append(match.group(2).strip())
                     self._mainline.append({
                         "sha": parts[0].strip(),
                         "parents": parts[1].split(),
@@ -358,10 +359,19 @@ class History(object):
                         "time": int(parts[6] or 0),
                         "author": parts[3],
                         "subject": parts[4],
-                        "trailers": trailers,
+                        "trailers": trailers_of(parts[5]),
                         "files": [row for row in parts[7].splitlines() if row.strip()],
                     })
         return self._mainline
+
+    def brought(self, commit):
+        """Trailers of every commit a merge brought in that changed code: [trailers]."""
+        if len(commit["parents"]) < 2:
+            return []
+        out = git(self.root, "log", "--no-merges", "--name-only", "--format=%x1e%B%x1f", "%s..%s" % tuple(commit["parents"][:2])) or ""
+        rows = [block.partition("\x1f") for block in out.split("\x1e") if block.strip()]
+        return [trailers_of(text) for text, _, names in rows
+                if not all(is_doc_path(name) for name in names.splitlines() if name.strip())]
 
     def ticket_merges(self):
         """Ticket number -> newest main-line commit carrying `Ticket: <n>`."""
@@ -376,7 +386,10 @@ class History(object):
         """Issue number -> newest main-line commit carrying `Issue: <n>`."""
         found = {}
         for commit in self.mainline():
-            for value in commit["trailers"].get("issue", []):
+            values = commit["trailers"].get("issue", [])
+            if not values and "ticket" not in commit["trailers"]:
+                values = [value for trailers in self.brought(commit) for value in trailers.get("issue", [])]
+            for value in values:
                 for number in re.findall(r"\d+", value):
                     found.setdefault(int(number), commit)
         return found
@@ -396,17 +409,20 @@ class History(object):
         return self._commits[sha]
 
 
+def trailers_of(message):
+    found = {}
+    for name, value in TRAILER.findall(message):
+        found.setdefault(name.lower(), []).append(value.strip())
+    return found
+
+
 def is_doc_path(path):
     return path.startswith("docs/") or path.lower().endswith(".md")
 
 
-def direct_commits(root):
-    """Main-line commits nobody has accounted for, oldest first.
-
-    Looks back as far as the latest Reconciled: watermark, or the commit that
-    first added docs/STATUS.md, whichever comes first.
-    """
-    history = History(root)
+def since_reconciled(root, history):
+    """Main-line commits that changed code, newest first, back to the latest Reconciled: watermark or the
+    commit that first added docs/STATUS.md, whichever comes first."""
     mainline = history.mainline()
     stop = None
     for commit in mainline:
@@ -424,15 +440,42 @@ def direct_commits(root):
     for commit in mainline:
         if commit["sha"] in (stop, start):
             break
-        trailers = commit["trailers"]
-        if "ticket" in trailers or "evidence" in trailers or "reconciled" in trailers:
-            continue
         if commit["files"] and all(is_doc_path(name) for name in commit["files"]):
             continue
         if not commit["files"] and len(commit["parents"]) < 2:
             continue
         out.append(commit)
+    return out
+
+
+def direct_commits(root):
+    """Main-line commits nobody has accounted for, oldest first."""
+    history = History(root)
+    out = []
+    for commit in since_reconciled(root, history):
+        trailers = commit["trailers"]
+        if "ticket" in trailers or "evidence" in trailers or "reconciled" in trailers:
+            continue
+        brought = history.brought(commit)
+        if brought and all("ticket" in row or "evidence" in row for row in brought):
+            continue
+        out.append(commit)
     out.reverse()
+    return out
+
+
+def review_unsaid(root, history):
+    """Main-line commits that changed code outside a ticket and do not say whether anyone else looked, newest first."""
+    out = []
+    for commit in since_reconciled(root, history):
+        if commit["files"] and all(is_doc_path(name) or os.path.basename(name) in GIT_FILES for name in commit["files"]):
+            continue
+        rows = [commit["trailers"]] + history.brought(commit)
+        if any("ticket" in row or "reconciled" in row for row in rows) or not any("evidence" in row for row in rows):
+            continue  # a ticket says it in its own file; without evidence --direct lists it already
+        said = [value for row in rows for value in row.get("reviewed", [])]
+        if not any(value.lower() == "no" or (SHA.match(value) and history.resolves(SHA.match(value).group(0))) for value in said):
+            out.append(commit)
     return out
 
 
@@ -478,6 +521,19 @@ class Project(object):
         self._load_decisions()
         self._load_issues()
         self._check_refs()
+        self._check_flow()
+
+    def _check_flow(self):
+        if self.status is None:
+            return
+        if self._read("docs/WORKFLOW.md") is None:
+            self._add("warn", "docs/WORKFLOW.md", "file not found; how a ticket gets done and who checks it is written nowhere", "workflow-missing")
+        unsaid = review_unsaid(self.root, self.history) if self.history.ok and not self.history.shallow else []
+        if unsaid:
+            self._add("warn", "git log", "%d commit%s changed code without saying whether anyone else reviewed it "
+                      "(Reviewed: <sha>, or Reviewed: no): %s%s" % (
+                          len(unsaid), "" if len(unsaid) == 1 else "s", " ".join(row["sha"][:7] for row in unsaid[:20]),
+                          " ..." if len(unsaid) > 20 else ""), "review-unsaid")
 
     def _load_status(self):
         path = "docs/STATUS.md"
@@ -602,7 +658,7 @@ class Project(object):
         elif reviewed == "no":
             self._add("warn", path, "done without an independent review", "review-none",
                       doc.meta_lines.get("reviewed"), doc=doc)
-        elif not SHA.match(reviewed) or len(reviewed) > 40:
+        elif not isinstance(reviewed, str) or not SHA.match(reviewed) or len(reviewed) > 40:
             self._add("error", path, 'reviewed "%s" is neither a commit id nor "no"' % reviewed, "review-format",
                       doc.meta_lines.get("reviewed"), doc=doc)
         elif history.ok and not history.shallow:

@@ -19,7 +19,9 @@ XDG_STATE_HOME 就在它底下），伺服器重新啟動後還在。
 並接手原本顯示的項目；它被刪掉了，就改由來跑的這一份接手。頁面的檔在啟動時讀進記憶體。
 
 輸出：`ensure` 印一行網址（失敗時印原因，結束碼 1），接着這些 repo 每有一個已經合併、還沒清掉的
-worktree 就印一行 `left over: <路徑> (merged; clear it with clear_worktree.py)`；`state` 印 JSON。
+worktree 就印一行 `left over: <路徑> (merged; clear it: <命令>)`，裡面還有程序時改印是哪些程序；每有一條
+還沒合併的票的分支或有東西的 worktree 就印一行
+`in progress: <路徑> (<票號 票名, 狀態>; last commit <多久前>; <幾個沒提交的檔>; last review: <最後一行審查>)`。`state` 印 JSON。
 頁面本身是 ../assets/dashboard.{html,css,js}。
 讀 git 時不上鎖，所以不會改變任何 worktree 的狀態。
 只用 Python 3.9 以上的標準函式庫。
@@ -32,6 +34,7 @@ import json
 import mimetypes
 import os
 import re
+import shlex
 import signal
 import socket
 import subprocess
@@ -45,6 +48,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import clear_worktree  # noqa: E402
 import docs_check  # noqa: E402
 
 APP = "steer-dashboard"
@@ -293,6 +297,8 @@ def linker(key, root, base):
                 match = re.match(r"^docs/tickets/(\d{3})-[^/]*\.md$", path)
                 if match:
                     return "#/p/%s/t/%s" % (urllib.parse.quote(key), match.group(1))
+                if path.startswith("docs/decisions/"):
+                    return "#/p/%s/decisions" % urllib.parse.quote(key)
         path = os.path.normpath(os.path.join(base, target)).replace(os.sep, "/")
         if path.startswith("docs/evidence/"):
             return "/blob/%s/%s" % (urllib.parse.quote(key), urllib.parse.quote(path))
@@ -301,18 +307,19 @@ def linker(key, root, base):
 
 
 def commit_log(root):
-    fmt = "%x1e%H%x1f%P%x1f%ct%x1f%an%x1f%s%x1f%D%x1f%(trailers:only,unfold)"
+    fmt = "%x1e%H%x1f%P%x1f%ct%x1f%an%x1f%s%x1f%D%x1f%B"
     out = git(root, "log", "HEAD", "--branches", "--tags", "--topo-order", "-n", str(GRAPH_COMMITS), "--format=" + fmt) or ""
     rows = []
     for block in out.split("\x1e"):
         parts = block.strip("\n").split("\x1f")
         if len(parts) < 7:
             continue
-        ticket = re.search(r"(?im)^Ticket:\s*#?(\d{1,4})", parts[6])
+        trailers = docs_check.trailers_of(parts[6])
+        ticket = re.search(r"\d{1,4}", " ".join(trailers.get("ticket", [])))
         refs = [r.strip().replace("HEAD -> ", "") for r in parts[5].split(",") if r.strip() and r.strip() != "HEAD"]
         rows.append({"sha": parts[0], "parents": parts[1].split(), "time": int(parts[2] or 0), "author": parts[3],
-                     "subject": parts[4], "refs": refs, "ticket": ticket.group(1).zfill(3) if ticket else None,
-                     "evidence": bool(re.search(r"(?im)^Evidence:", parts[6]))})
+                     "subject": parts[4], "refs": refs, "ticket": ticket.group(0).zfill(3) if ticket else None,
+                     "evidence": "evidence" in trailers})
     return rows
 
 
@@ -700,9 +707,10 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if url.path == "/api/watch":
             for repo in urllib.parse.parse_qs(url.query).get("repo", []):
-                if os.path.isdir(repo) and repo not in State.extra:
-                    State.extra.append(repo)
-                    save_extra()
+                with State.lock:
+                    if os.path.isdir(repo) and repo not in State.extra:
+                        State.extra.append(repo)
+                        save_extra()
             return self.send(200, json.dumps({"ok": True}))
         self.send(404, "not found", "text/plain; charset=utf-8")
 
@@ -811,12 +819,77 @@ def stale(info):
     return not os.path.isfile(os.path.join(home, "dashboard.py")) or source_hash(home) != info.get("source")
 
 
-def print_left_over(repos):
-    """Name merged checkouts here, where every conversation starts: a rule to go and look for them was skipped."""
+def ago(seconds):
+    for size, name in ((86400, "d"), (3600, "h"), (60, "m")):
+        if seconds >= size:
+            return "%d%s ago" % (seconds // size, name)
+    return "just now"
+
+
+def print_unfinished(repos):
+    """Name what an earlier conversation left in this repo, here, where every conversation starts.
+
+    Merged checkouts: a rule to go and look for them was skipped. Work in progress: its state is only on
+    its own branch, so a conversation that was cut off leaves nothing on the main line to read.
+    """
     for repo in repos:
-        for row in worktrees(repo):
+        checkouts = worktrees(repo)
+        first = os.path.realpath((git(repo, "worktree", "list", "--porcelain") or "").split("\n", 1)[0][9:] or repo)
+        for row in checkouts:
             if row["merged"]:
-                print("left over: %s (merged; clear it with clear_worktree.py)" % row["path"])
+                busy = clear_worktree.in_use(row["path"])
+                if busy:
+                    busy.sort(key=lambda row: not row[2])  # what is writing files first: that is what clearing would break
+                    names = list(dict.fromkeys(" ".join([os.path.basename(command.split()[0])] + command.split()[1:])[:50].strip()
+                                               for _pid, command, _files in busy))
+                    print("left over: %s (merged, but still running in it: %s%s; look before you clear it)" % (
+                        row["path"], ", ".join(names[:4]), "; writing files" if any(files for _p, _c, files in busy) else ""))
+                else:
+                    print("left over: %s (merged; clear it: python3 %s %s --into %s)" % (
+                        row["path"], shlex.quote(os.path.join(HERE, "clear_worktree.py")), shlex.quote(row["path"]), shlex.quote(repo)))
+        seen = set(row["branch"] for row in checkouts)
+        rows = [row for row in checkouts if not row["merged"] and (row["ticket"] or (os.path.realpath(row["path"]) != first and (
+            row["dirty"] or git(repo, "merge-base", "--is-ancestor", row["sha"], "HEAD") is None)))]
+        rows += [dict(branch, path=None, dirty=None, branch=branch["name"]) for branch in branches(repo)
+                 if branch["ticket"] and branch["name"] not in seen and git(repo, "merge-base", "--is-ancestor", branch["sha"], "HEAD") is None]
+        for row in rows:
+            facts, doc = [], ticket_on(repo, row)
+            if doc:
+                facts.append("%s %s, %s" % (row["ticket"], doc.title, doc.meta.get("status")))
+            facts.append("last commit %s" % ago(max(0, int(time.time()) - row["time"])))
+            if row["dirty"]:
+                facts.append("%d uncommitted file%s" % (row["dirty"], "" if row["dirty"] == 1 else "s"))
+            reviews = [line.strip() for line in ((doc.section("Review") if doc else None) or "").splitlines() if line.strip()]
+            if reviews:
+                facts.append("last review: %s" % reviews[-1].lstrip("-* ")[:160])
+            print("in progress: %s (%s)" % (row["path"] or "branch " + row["branch"], "; ".join(facts)))
+
+
+def ticket_on(repo, row):
+    """The ticket file as its own branch has it: the checkout's copy when there is one, else what was committed."""
+    if not row["ticket"]:
+        return None
+    if row["path"]:
+        folder = os.path.join(row["path"], "docs", "tickets")
+        names = os.listdir(folder) if os.path.isdir(folder) else []
+    else:
+        names = [os.path.basename(name) for name in (git(repo, "ls-tree", "--name-only", row["sha"], "docs/tickets/") or "").splitlines()]
+    for name in sorted(names):
+        if docs_check.TICKET_NAME.match(name) and name.startswith(row["ticket"] + "-"):
+            path = "docs/tickets/" + name
+            text = read(row["path"], path) if row["path"] else git(repo, "show", "%s:%s" % (row["sha"], path))
+            return docs_check.Doc(path, text or "")
+    return None
+
+
+def show(url, repos):
+    """Add repos to the server that answers at url; two started at once, and only one of them could take the port."""
+    for repo in repos:
+        try:
+            request = urllib.request.Request(url + "api/watch?repo=" + urllib.parse.quote(repo), method="POST")
+            urllib.request.urlopen(request, timeout=2).read()
+        except Exception:
+            pass
 
 
 def cmd_ensure(port, repos):
@@ -844,14 +917,9 @@ def cmd_ensure(port, repos):
             time.sleep(0.2)
         info = None
     if info and info.get("app") == APP:
-        for repo in repos:
-            try:
-                request = urllib.request.Request(url + "api/watch?repo=" + urllib.parse.quote(repo), method="POST")
-                urllib.request.urlopen(request, timeout=2).read()
-            except Exception:
-                pass
+        show(url, repos)
         print(url)
-        print_left_over(asked)
+        print_unfinished(asked)
         return 0
     if port_busy(port):
         print("port %d is taken by another program; set STEER_DASHBOARD_PORT or pass --port" % port)
@@ -862,8 +930,9 @@ def cmd_ensure(port, repos):
                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=os.path.expanduser("~"))
     for _ in range(50):
         if ping(port):
+            show(url, repos)
             print(url)
-            print_left_over(asked)
+            print_unfinished(asked)
             return 0
         time.sleep(0.2)
     print("the dashboard did not start; see %s" % log_path)
@@ -871,12 +940,12 @@ def cmd_ensure(port, repos):
 
 
 def cmd_serve(port, repos):
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)  # first: one that gets no port must not touch the saved list
     State.saved = saved_path(port)
     State.extra = [repo_root(r) or os.path.realpath(r) for r in repos]
     State.extra += [r for r in load_saved(State.saved) if r not in State.extra]
     save_extra()
     State.start_repo = repo_root(os.getcwd())
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     print("dashboard: http://127.0.0.1:%d/" % server.server_address[1], flush=True)
     threading.Thread(target=current_state, daemon=True).start()  # have a result ready before the page is opened

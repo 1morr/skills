@@ -192,7 +192,9 @@ class StateTests(unittest.TestCase):
         self.assertEqual(state["architecture"]["diagrams"], ["flowchart LR\n  a[Page] --> b[(Store)]\n"])
         self.assertEqual(state["decisions"][0]["by"], "agent")
         self.assertFalse(state["decisions"][0]["ratified"])
-        self.assertEqual(state["findings"], [])
+        self.assertEqual([f["code"] for f in state["findings"]], ["workflow-missing"])
+        link = dashboard.linker("pick-a-time", self.repo.root, "docs/tickets")
+        self.assertEqual(link("../decisions/0001-one-file.md"), "#/p/pick-a-time/decisions")
 
     def test_glossary_words_are_found_in_both_ways_of_writing_an_entry(self):
         text = ("# Glossary\n\nWords used here.\n\n"
@@ -560,6 +562,45 @@ class EnsureTests(unittest.TestCase):
             lines = [line for line in self.said.splitlines() if line.startswith("left over: ")]
             self.assertEqual(len(lines), 1, self.said)
             self.assertIn("side-001", lines[0])
+            self.assertIn("--into", lines[0])
+        job = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=side)
+        self.addCleanup(lambda: (job.kill(), job.wait()))
+        self.ensure("first", self.repo.root)
+        line = [line for line in self.said.splitlines() if line.startswith("left over: ")][0]
+        self.assertIn("still running", line)
+        self.assertNotIn("--into", line, "no command to clear what is in use")
+
+    def test_ensure_says_where_unfinished_work_stands(self):
+        self.ensure("first", self.repo.root)
+        self.assertIn("in progress: branch 1morr/ticket-002 (002 Sign in, todo; last commit ", self.said)
+        side = os.path.join(self.repo.base, "side-002")
+        self.repo.git("worktree", "add", "-q", side, "1morr/ticket-002")
+        self.repo.git("worktree", "add", "-q", os.path.join(self.repo.base, "just-opened"), "-b", "idea")
+        with open(os.path.join(side, "docs/tickets/002-sign-in.md"), "a") as handle:
+            handle.write("\n## Review\n- Round 1 sent back: saving loses data\n")
+        self.ensure("first", self.repo.root)
+        lines = [line for line in self.said.splitlines() if line.startswith("in progress: ")]
+        self.assertEqual(len(lines), 1, self.said)
+        self.assertIn("side-002 (002 Sign in", lines[0])
+        self.assertIn("1 uncommitted file; last review: Round 1 sent back: saving loses data)", lines[0])
+
+    def test_projects_opened_at_the_same_moment_all_show_up(self):
+        repos = []
+        for name in ("one", "two", "three"):
+            repo = Repo(name)
+            self.addCleanup(repo.close)
+            repo.build()
+            repos.append(repo.root)
+        env = dict(os.environ, STEER_DASHBOARD_ORCA="off", XDG_STATE_HOME=os.path.join(self.base, "state"))
+        script = os.path.join(self.copies["first"], "scripts", "dashboard.py")
+        runs = [subprocess.Popen([sys.executable, script, "ensure", "--port", str(self.port), root], stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, env=env, cwd=self.base) for root in repos]
+        for run in runs:
+            run.communicate(timeout=60)
+        wanted = set(os.path.realpath(root) for root in repos)
+        self.assertLessEqual(wanted, set(os.path.realpath(r) for r in dashboard.ping(self.port)["repos"]))
+        self.assertLessEqual(wanted, set(os.path.realpath(r) for r in dashboard.load_saved(
+            os.path.join(self.base, "state", "steer-dashboard", "repos-%d.json" % self.port))))
 
     def test_projects_added_by_hand_are_still_there_after_the_server_dies(self):
         first = self.ensure("first")

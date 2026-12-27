@@ -208,7 +208,7 @@ a.g-row:hover { background: var(--wash); }
 .fc-text { font: 13px var(--sans); fill: var(--ink); text-anchor: middle; } .fc-label { font: 12px var(--sans); fill: var(--soft); text-anchor: middle; } .fc-label-bg { fill: var(--paper); }
 @media (max-width: 900px) { .g-row { grid-template-columns: minmax(0, 1fr) 176px; } .g-sha, .g-row time, .g-head > :nth-child(n+3) { display: none; } }
 @media (max-width: 560px) { .g-row { grid-template-columns: minmax(0, 1fr); } .g-note, .g-head { display: none; } .changes li { grid-template-columns: minmax(0, 1fr); gap: 0; } .fold td, .fold { display: block; } }
-.md, .row-body, .c-text, .c-note { overflow-wrap: anywhere; }
+.md, .row-body, .c-text, .c-note, .board.plain td { overflow-wrap: anywhere; }
 .md pre code { overflow-wrap: normal; white-space: pre; }
 /* after the finish review */
 :root { --need-on-ink: #c4a8ff; } [data-theme="dark"] { --need-on-ink: #5b34ad; }

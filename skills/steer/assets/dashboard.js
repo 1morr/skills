@@ -8,7 +8,7 @@
   var FLAG = { "evidence-stale": "驗收改了，證據還沒重做", "evidence-missing": "完成了但沒有證據", "evidence-commit": "證據對不回 commit",
     "review-missing": "沒有審查紀錄", "review-none": "沒有經過獨立審查", "review-stale": "合併的不是審過的那一版", "merge-missing": "找不到合併紀錄",
     "ticket-phase": "沒有對到階段", "ticket-kind": "kind 只能寫 spike", "answer-missing": "探完路了但答案沒有記成決定", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂", "retro-due": "審查打回過兩次以上，還沒回顧", "next-long": "「下一步」太長，只留接下來要做的",
-    "issues-missing": "還沒有問題清單，已知的問題沒有地方列", "issue-stale": "還開著，但它的票已經完成", "issue-unproven": "寫了修好，找不到是哪個 commit 修的", "issue-quote": "是你提的，但沒有寫下你的原話" };
+    "issues-missing": "還沒有問題清單，已知的問題沒有地方列", "workflow-missing": "還沒有流程檔，票怎麼做、誰檢查沒有寫下來", "review-unsaid": "有些不經過票的代碼改動，沒寫有沒有別人審過", "issue-stale": "還開著，但它的票已經完成", "issue-unproven": "寫了修好，找不到是哪個 commit 修的", "issue-quote": "是你提的，但沒有寫下你的原話" };
   var ISSUE_FROM = { you: "你", agent: "agent" };
   var SEEN_KEY = "steer-dashboard-seen", THEME_KEY = "steer-dashboard-theme", OPEN_KEY = "steer-dashboard-open";
   try { S.open = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch (e) {}
@@ -361,7 +361,7 @@
     var general = p.findings.filter(function (f) { return !p.tickets.some(function (t) { return t.path === f.path; }) && !p.decisions.some(function (d) { return f.path.indexOf("/" + d.number + "-") !== -1; }) && !p.unread.some(function (u) { return u.path === f.path; }); });
     if (!general.length && !p.unread.length) return null;
     return h("section", { class: "problems" }, h("h2", {}, "要補或讀不懂的地方"),
-      general.length ? h("ul", { class: "flags" }, general.map(function (f) { var bad = f.level === "error"; return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), h("span", { class: "path" }, f.path), bad ? "格式讀不懂：" + problem(f) : flagText(f)); })) : null,
+      general.length ? h("ul", { class: "flags" }, general.map(function (f) { var bad = f.level === "error"; return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), f.code === "review-unsaid" ? null : h("span", { class: "path" }, f.path), bad ? "格式讀不懂：" + problem(f) : flagText(f)); })) : null,
       p.unread.map(function (u) { return h("details", { class: "unread" }, h("summary", {}, mark("chev", 12), mark("bad", 12), h("span", { class: "path" }, u.path), "檔名不合格式，讀不懂；點開看原文"), raw(u.text)); }));
   }
 

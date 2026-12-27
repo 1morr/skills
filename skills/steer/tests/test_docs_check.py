@@ -100,6 +100,7 @@ class Repo(object):
         self.write("docs/STATUS.md", STATUS)
         self.write("docs/ROADMAP.md", ROADMAP)
         self.write("docs/ISSUES.md", "# Issues\n")
+        self.write("docs/WORKFLOW.md", "# Workflow\n")
         self.write("docs/tickets/002-sign-in.md", ticket())
 
     def codes(self, level=None):
@@ -287,7 +288,7 @@ class HistoryTests(Base):
         repo.write("docs/ISSUES.md", "# Issues\n\n" + issue(1, "fixed", ticket="001") + "\n" + issue(2, "fixed", "agent"))
         self.assertEqual(repo.codes(), ["issue-unproven"])
         repo.write("app.py", "print('hello')\n")
-        fix = repo.commit("fix: stop the flicker", "-m", "Evidence: python3 app.py -> hello\nIssue: 2")
+        fix = repo.commit("fix: stop the flicker", "-m", "Evidence: python3 app.py -> hello\nReviewed: no\nIssue: 2")
         project = docs_check.Project(repo.root)
         self.assertEqual(project.findings, [])
         self.assertEqual(project.issues[0]["fix"]["subject"], "merge: ticket 001 pick a time")
@@ -390,6 +391,62 @@ class HistoryTests(Base):
 class DirectCommitTests(Base):
     def subjects(self):
         return [c["subject"] for c in docs_check.direct_commits(self.repo.root)]
+
+    def test_trailers_count_wherever_they_stand_and_through_a_merge(self):
+        repo = self.repo
+        repo.base()
+        repo.commit("docs: plan")
+        repo.write("a.py", "1\n")
+        repo.commit("fix: a", "-m", "Evidence: python3 a.py -> ok", "-m", "Co-Authored-By: Someone <s@example.invalid>")
+        repo.git("checkout", "-q", "-b", "fix-b")
+        repo.write("b.py", "1\n")
+        fix = repo.commit("fix: b", "-m", "Evidence: python3 b.py -> ok\nIssue: 4\nReviewed: no")
+        repo.git("checkout", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "fix-b", "-m", "merge: b")
+        self.assertEqual(self.subjects(), [])
+        history = docs_check.History(repo.root)
+        self.assertEqual(history.issue_fixes()[4]["subject"], "merge: b")
+        self.assertEqual([c["subject"] for c in docs_check.review_unsaid(repo.root, history)], ["fix: a"])
+        repo.git("checkout", "-q", "fix-b")
+        repo.write("c.py", "1\n")
+        repo.commit("feat: nobody asked")
+        repo.git("checkout", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "fix-b", "-m", "merge: more of b")
+        self.assertEqual(self.subjects(), ["merge: more of b"])
+        self.assertTrue(fix)
+
+    def test_a_change_outside_a_ticket_says_whether_it_was_reviewed(self):
+        repo = self.repo
+        repo.base()
+        first = repo.commit("docs: plan")
+        for name, said in (("a", None), ("b", "no"), ("c", first), ("d", "yes"), ("e", "abcdef1")):
+            repo.write(name + ".py", "1\n")
+            repo.commit("fix: " + name, "-m", "Evidence: ran it -> ok" + ("\nReviewed: " + said if said else ""))
+        repo.write("docs/notes.md", "x\n")
+        repo.commit("docs: notes", "-m", "Evidence: read it -> ok")
+        repo.write(".gitignore", "build/\n")
+        repo.commit("chore: ignore build output", "-m", "Evidence: git status -> clean")
+        found = [str(f) for f in docs_check.Project(repo.root).findings if f.code == "review-unsaid"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("3 commits changed code", found[0])
+        repo.commit("docs: reconcile", "-m", "Reconciled: %s" % repo.git("rev-parse", "HEAD"))
+        self.assertNotIn("review-unsaid", repo.codes())
+
+    def test_a_project_without_a_workflow_is_told(self):
+        self.repo.base()
+        os.remove(os.path.join(self.repo.root, "docs/WORKFLOW.md"))
+        self.assertIn("workflow-missing", self.repo.codes("warn"))
+
+    def test_lists_where_one_value_belongs_are_findings_not_a_crash(self):
+        keys = ("status", "phase", "feature", "reviewed", "blocked", "needs", "risk", "kind", "retro")
+        self.repo.base()
+        for key in keys:
+            self.repo.write("docs/tickets/003-x.md", ticket("done", "%s: [abc1234, def5678]\n" % key, evidence="ran at abc1234"))
+            self.repo.commit("docs: %s" % key)
+            self.repo.codes()
+        for key in ("status", "decided-by", "ratified", "ticket", "feature", "superseded-by"):
+            self.repo.write("docs/decisions/0001-x.md", "---\nstatus: superseded\ndecided-by: you\n%s: [001, 002]\n---\n# X\n" % key)
+            self.repo.codes()
 
     def test_lists_code_commits_without_trailers_only(self):
         repo = self.repo
