@@ -47,6 +47,8 @@ disable-model-invocation: true
 - `left over`：上一段對話合併了沒清的 worktree。照 [`deliver.md`](deliver.md) 的〈合併〉用腳本清掉，不直接刪。寫着 `still running` 的先看那是什麼：還沒跑完的留着，在「要注意」說一句。
 - `in progress`：做到一半的票，狀態只在它自己的分支上，主分支的文件看不到。報現況之前到那個路徑讀那張票的 `## Review` 和 `## Notes`，再看有沒有沒提交的檔、做它的 session 還在不在；上一段對話是突然斷掉的話，這是唯一的紀錄。
 
+`docs/STATUS.md` 有 `## Paused` 時，報現況時逐項說停在哪，用戶說接著做才接回去；接回一項就從那裡刪一項。
+
 ## 誰做什麼
 
 - **只有大腦寫共享的文件**（`docs/`、`README.md`、`CHANGELOG.md`、`AGENTS.md`）和合併進主分支。兩個 session 同時改同一份紀錄，紀錄就不可信了。

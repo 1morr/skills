@@ -472,6 +472,7 @@ def project_state(key, root):
         "intro": render(readme.intro(), linker(key, root, "")), "head": (git(root, "rev-parse", "HEAD") or "").strip(),
         "next": render(plain, doc_link), "say": docs_check.say_line(nxt),
         "waiting": [{"ref": w["ref"], "html": inline(w["text"].replace("\n", " "), doc_link)} for w in waiting],
+        "paused": [inline(x.replace("\n", " "), doc_link) for x in docs_check.bullet_items(status.section("Paused") if status else "")],
         "unverified": [inline(x.replace("\n", " "), doc_link) for x in
                        docs_check.bullet_items(status.section("Unverified") if status else "")],
         "phases": [dict(ph, html=render(ph["text"], doc_link)) for ph in project.phases], "tickets": tickets, "decisions": decisions, "retros": retros,

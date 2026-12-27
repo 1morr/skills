@@ -818,7 +818,7 @@
       flush();
     });
     if (p.next) put("現況", "", "下一步", [["", plain(p.next)]], { at: "下一步" });
-    [["等你決定", p.waiting.map(function (w) { return w.html; })], ["現在可以試", (p["try"] || []).map(function (x) { return x.html; })], ["還沒驗證", p.unverified]].forEach(function (g) {
+    [["等你決定", p.waiting.map(function (w) { return w.html; })], ["現在可以試", (p["try"] || []).map(function (x) { return x.html; })], ["暫停中", p.paused], ["還沒驗證", p.unverified]].forEach(function (g) {
       g[1].forEach(function (x) { put("現況", "", g[0], [["", plain(x)]], { at: g[0], open: g[0] === "現在可以試" ? p.key + ":try" : null, mark: g[0] === "等你決定" ? "need" : null }); });
     });
     (p.issues || []).forEach(function (i) { put("問題", "", i.title.replace(/`/g, ""), [["", plain(i.html)]], { at: "已知問題", open: p.key + ":issues-" + i.status, state: { open: "未修", fixed: "已修，等你試", closed: "已結案" }[i.status] || "" }); });
@@ -991,6 +991,7 @@
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
     else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), issueRows(r.p), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
+      r.p.paused.length ? h("table", { class: "board plain", "data-at": "暫停中" }, h("caption", {}, "暫停中的事"), h("tbody", {}, r.p.paused.map(function (u) { return h("tr", {}, h("td", { html: u })); }))) : null,
       r.p.unverified.length ? h("table", { class: "board plain", "data-at": "還沒驗證" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
     return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
       h("main", {}, r.p && !r.p.broken && r.view !== "missing" ? tabs(r) : null, h("div", { class: "content view-" + r.view }, body), r.p ? legend() : null)];

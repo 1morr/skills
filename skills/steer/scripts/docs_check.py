@@ -27,7 +27,7 @@ ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時�
 或者它在最新一個 `Reconciled: <sha>` 指到的 commit 之前（含那一個）。
 
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
-  docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try 可有可無）
+  docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try、## Paused 可有可無）
   docs/ISSUES.md               標題：## <n>: <問題>；下面的欄位：- status:（open、fixed、closed）、- from:（you、agent）、- ticket:；
                                > 開頭的是原話。沒有這個檔是 warn
   docs/WORKFLOW.md             只看有沒有這個檔，沒有是 warn
