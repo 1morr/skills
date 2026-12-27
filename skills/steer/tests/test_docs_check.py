@@ -315,6 +315,31 @@ class HistoryTests(Base):
         self.finish_ticket(reviewed_tip=False)
         self.assertEqual(self.repo.codes(), ["review-stale"])
 
+    def test_records_added_after_the_review_do_not_make_it_stale(self):
+        repo = self.repo
+        repo.commit("docs: plan")
+        repo.git("checkout", "-q", "-b", "ticket/001-pick")
+        repo.write("app.py", "print('hi')\n")
+        reviewed = repo.commit("feat: pick a time")
+        repo.write("docs/evidence/001/out.txt", "hi\n")
+        repo.write("docs/tickets/001-pick.md", ticket(status="review", evidence="- ran at %s" % reviewed[:8]))
+        repo.commit("docs: evidence and review")
+        done = ticket(status="done", extra="reviewed: %s\n" % reviewed[:10], evidence="- ran at %s" % reviewed[:8])
+
+        def merge():
+            repo.git("checkout", "-q", "main")
+            repo.git("merge", "-q", "--no-ff", "--no-commit", "ticket/001-pick")
+            repo.write("docs/tickets/001-pick.md", done)
+            repo.commit("merge: ticket 001 pick", "-m", "Ticket: 001")
+            return repo.codes()
+
+        self.assertEqual(merge(), [])
+        repo.git("reset", "-q", "--hard", "HEAD~1")
+        repo.git("checkout", "-q", "ticket/001-pick")
+        repo.write("app.py", "print('bye')\n")
+        repo.commit("fix: one more thing")
+        self.assertEqual(merge(), ["review-stale"])
+
     def test_reviewed_no_is_reported_as_unreviewed(self):
         work = self.finish_ticket()
         text = ticket(status="done", extra="reviewed: no\n", evidence="- ran at %s" % work[:8])

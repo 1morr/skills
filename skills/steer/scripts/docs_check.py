@@ -378,6 +378,11 @@ class History(object):
                     found.setdefault(int(number), commit)
         return found
 
+    def same_code(self, one, other):
+        """Whether two commits differ in documents only: evidence and the review itself are written after the review."""
+        out = git(self.root, "diff", "--no-renames", "--name-only", one, other)
+        return out is not None and all(is_doc_path(name) for name in out.splitlines() if name.strip())
+
     def resolves(self, sha):
         return self.full(sha) is not None
 
@@ -605,7 +610,7 @@ class Project(object):
                           doc.meta_lines.get("reviewed"), doc=doc)
             elif merge is not None:
                 tip = merge["parents"][1] if len(merge["parents"]) > 1 else merge["sha"]
-                if full != tip:
+                if full != tip and not history.same_code(full, tip):
                     self._add("warn", path, "merged code (%s) is not the reviewed commit (%s)" % (tip[:7], full[:7]),
                               "review-stale", doc.meta_lines.get("reviewed"), doc=doc)
         if history.ok and not after_the_fact and doc.number not in merges:
