@@ -62,6 +62,7 @@
 用 neon 實跑的做法：
 
 - 被測的 agent、它派出去的 worker 和審查者，以及「換一個 harness 接手」這類情境裡接手的那個 agent，都用 Antigravity 的 neon，思考等級 medium，各自是 Orca 開的 session（`evals/lab/start.sh`）。
+- neon 額度用完，或一條規則在 neon 上有沒有都一樣時，用 Antigravity 裡的 Sonnet 跑（`STEER_LAB_NEON=claude-sonnet-5-5-medium`，名字用 `agy models` 查）：neon 會自己補上的步驟，Sonnet 常常照字面跳過，漏洞看得更清楚。
 - 問題只在別的 harness 出現，或使用者真的在用的是它時，可以用那個 harness 跑：有的錯 neon 不會犯（例如把行內的詞換成自創的說法只在 Claude Code 出現）。這會用使用者的額度，在回報裡說用了哪個模型、跑了幾次。沒跑的 harness 照舊列為未驗證。
 - 被測的 skill 裝在測試項目自己的 skill 目錄（`evals/lab/new.sh`）。Claude Code 裡個人 skill 會蓋過項目裡同名的那一份，所以它另裝一份改了名的（`<名稱>-t`），用 `/<名稱>-t` 叫用；用原名叫到的是全域裝的那一版。
 - 先寫下這個情境應該看到什麼，再跑。照劇本模擬的結果另外標明，不算實跑。
