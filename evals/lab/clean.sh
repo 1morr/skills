@@ -16,6 +16,10 @@ for name in "$@"; do
     handle="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['handle'] if c.get('repo')==sys.argv[2] else '')" "$cfg" "$name")"
     [ -n "$handle" ] && orca terminal close --terminal "$handle" --json >/dev/null 2>&1 || true
   done
+  # the terminals of a child worktree outlive its folder, so close them while Orca still knows it
+  git -C "$dir" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while read -r tree; do
+    orca terminal close --worktree "path:$tree" --all --json >/dev/null 2>&1 || true
+  done
   count=0
   for setup in $(orca project setups --json | python3 -c "
 import json, sys

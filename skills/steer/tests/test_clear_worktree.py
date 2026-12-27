@@ -80,7 +80,89 @@ class ClearTests(unittest.TestCase):
         self.write(self.root, "local/notes.md", "older\n")
         code, out = self.clear("--keep", "local", "--drop", "build")
         self.assertEqual(code, 0, out)
-        self.assertEqual((self.read("local/notes.md"), self.read("local/notes-me-t002.md")), ("older\n", "measured\n"))
+        self.assertEqual((self.read("local/notes.md"), self.read(".scratch/kept/me-t002/local/notes.md")), ("older\n", "measured\n"))
+
+    def test_a_kept_secret_stays_ignored_by_git(self):
+        self.write(self.root, ".git/info/exclude", ".env\n")
+        self.merge()
+        self.write(self.root, ".env", "A=1\n")
+        self.write(self.tree, ".env", "A=2\n")
+        code, out = self.clear("--keep", ".env", "--drop", "build", "local")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.read(".env"), self.read(".scratch/kept/me-t002/.env")), ("A=1\n", "A=2\n"))
+        self.assertEqual(subprocess.check_output(["git", "-C", self.root, "status", "--porcelain"]), b"")
+
+    def refused(self, *args):
+        code, out = self.clear(*(args or ("--drop", "build", "local")))
+        self.assertEqual(code, 2, out)
+        self.assertTrue(os.path.isdir(self.tree), out)
+        return out
+
+    def test_refuses_while_something_is_still_running_in_it(self):
+        self.merge()
+        job = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=self.tree)
+        log = open(os.path.join(self.tree, "build", "run.log"), "w")
+        writer = subprocess.Popen(["sleep", "61"], cwd=self.base, stdout=log)
+        log.close()
+        self.addCleanup(lambda: [(p.kill(), p.wait()) for p in (job, writer) if p.poll() is None])
+        out = self.refused("--keep", "build", "--drop", "local")
+        self.assertIn("%d " % job.pid, out)
+        if not os.path.isdir("/proc/self/fd"):
+            self.assertIn("writing build/run.log", out)
+        for process in (job, writer):
+            process.kill()
+            process.wait()
+        self.assertEqual(self.clear("--drop", "build", "local")[0], 0)
+
+    def test_a_bare_shell_left_open_does_not_count(self):
+        self.merge()
+        shell = subprocess.Popen(["/bin/sh"], cwd=self.tree, stdin=subprocess.PIPE)
+        self.addCleanup(lambda: (shell.stdin.close(), shell.wait()))
+        code, out = self.clear("--drop", "build", "local")
+        self.assertEqual(code, 0, out)
+
+    def test_refuses_when_git_cannot_say_what_is_there(self):
+        self.merge()
+        self.write(self.tree, "app.py", "2\n")
+        self.write(self.root, ".git/worktrees/side/index", "garbage")
+        self.assertIn("failed", self.refused())
+
+    def test_refuses_edits_that_git_status_hides(self):
+        self.merge()
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            self.git("update-index", flag, "app.py", at=self.tree)
+            self.write(self.tree, "app.py", flag)
+            self.assertIn("app.py", self.refused())
+            self.write(self.tree, "app.py", "1\n")
+            self.git("update-index", "--no-skip-worktree", "--no-assume-unchanged", "app.py", at=self.tree)
+        self.git("update-index", "--skip-worktree", "app.py", at=self.tree)
+        self.assertEqual(self.clear("--drop", "build", "local")[0], 0)
+
+    def test_refuses_work_that_only_exists_in_a_submodule(self):
+        lib = os.path.join(self.base, "lib")
+        shutil.copytree(self.root, lib, ignore=shutil.ignore_patterns("worktrees"))
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib", at=self.tree)
+        self.git("commit", "-q", "-m", "chore: lib", at=self.tree)
+        self.merge()
+        self.write(self.tree, "lib/notes.txt", "1\n")
+        self.assertIn("lib/notes.txt", self.refused())
+        self.git("add", "-A", at=os.path.join(self.tree, "lib"))
+        self.git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "only here", at=os.path.join(self.tree, "lib"))
+        self.refused()
+        self.git("reset", "-q", "--hard", "HEAD~1", at=os.path.join(self.tree, "lib"))
+        code, out = self.clear("--drop", "build", "local")
+        self.assertEqual(code, 0, out)
+
+    def test_a_project_kept_in_a_worktree_is_named_with_into(self):
+        home, side = os.path.join(self.base, "home"), self.tree
+        self.git("worktree", "add", "-q", home, "-b", "release")
+        self.git("merge", "-q", "--no-ff", "me/t002", "-m", "merge", at=home)
+        self.assertIn("--into", self.refused())
+        self.assertIn("not another checkout", self.refused("--into", side, "--drop", "build", "local"))
+        code, out = self.clear("--into", home, "--keep", "local", "--drop", "build")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(os.path.isfile(os.path.join(home, "local/notes.md")))
+        self.assertNotIn("t002", subprocess.check_output(["git", "-C", self.root, "branch"]).decode())
 
     def test_identical_copies_and_an_empty_list_need_no_answer(self):
         self.merge()
