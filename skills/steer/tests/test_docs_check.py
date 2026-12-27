@@ -149,6 +149,19 @@ class FormatTests(Base):
         self.repo.write("docs/tickets/003-share.md", ticket(status="done", extra="reviewed: no\n"))
         self.assertNotIn("answer-missing", self.repo.codes(), "an ordinary ticket owes no decision")
 
+    def test_a_ticket_sent_back_twice_asks_for_a_look_back(self):
+        review = "\n## Review\n- 第一輪打回：少一行。\n- 第二輪打回：日期算錯。\n- 第三輪：前兩輪打回的都修好，核准。\n"
+        done = ticket(status="done", extra="reviewed: no\n", evidence="x") + review
+        self.repo.write("docs/tickets/003-b.md", done)
+        self.assertIn("retro-due", self.repo.codes())
+        self.repo.write("docs/tickets/003-b.md", done.replace("- 第二輪打回：日期算錯。\n", ""))
+        self.assertNotIn("retro-due", self.repo.codes(), "once is ordinary")
+        self.repo.write("docs/tickets/003-b.md", done.replace("reviewed: no", "reviewed: no\nretro: no"))
+        self.assertNotIn("retro-due", self.repo.codes(), "the owner declined")
+        self.repo.write("docs/tickets/003-b.md", done)
+        self.repo.write("docs/retros/2030-01-02-dates.md", "# Dates\n\n票 003 的兩次打回都是日期。\n")
+        self.assertNotIn("retro-due", self.repo.codes())
+
     def test_unknown_kind_warns_with_its_line(self):
         self.repo.write("docs/tickets/001-pick-a-time.md", ticket(extra="kind: research\n"))
         project = docs_check.Project(self.repo.root)

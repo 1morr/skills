@@ -29,8 +29,9 @@ ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時�
   docs/ISSUES.md               標題：## <n>: <問題>；下面的欄位：- status:（open、fixed、closed）、- from:（you、agent）、- ticket:；
                                > 開頭的是原話。沒有這個檔是 warn
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
-  docs/tickets/NNN-slug.md     檔頭：status、phase、feature、reviewed、blocked、needs、risk、kind（只有 spike）
-                               標題：# <票名>（它下面第一段是給用戶看的說明）、## Request、## Done when、## Evidence
+  docs/tickets/NNN-slug.md     檔頭：status、phase、feature、reviewed、blocked、needs、risk、kind（只有 spike）、retro（只有 no）
+                               標題：# <票名>（它下面第一段是給用戶看的說明）、## Request、## Done when、## Evidence、
+                               ## Review（一輪一行；打回兩次以上又沒有回顧提到這張票時 warn retro-due）
   docs/decisions/NNNN-slug.md  檔頭：status、decided-by、ratified、ticket、feature、superseded-by
                                標題：# <決定的名稱>
 """
@@ -54,6 +55,8 @@ NEXT_LIMIT = 200  # characters; past this "## Next" has become a log and nobody 
 TICKET_NAME = re.compile(r"^(\d{3})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 DECISION_NAME = re.compile(r"^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 PHASE_HEADING = re.compile(r"^Phase\s+(\d+)\s*[:：]\s*(.+)$")
+SENT_BACK = re.compile(r"^\s*[-*]\s.*(打回|sent back|rejected)", re.I)
+APPROVED = re.compile(r"核准|approved", re.I)
 ISSUE_HEADING = re.compile(r"^#?(\d+)\s*[:：]\s*(.+)$")
 ISSUE_FIELD = re.compile(r"^[-*]\s+(status|from|ticket)\s*[:：]\s*(.*)$")
 SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])")
@@ -742,6 +745,13 @@ class Project(object):
             if doc.meta.get("kind") == "spike" and doc.meta.get("status") == "done" and doc.number not in answered:
                 self._add("warn", doc.path, 'spike is done but no decision has "ticket: %s"' % doc.number,
                           "answer-missing", doc=doc)
+        looked_back = "\n".join(self._read("docs/retros/" + name) or "" for name in self._list("docs/retros") if name.endswith(".md"))
+        for doc in self.tickets:
+            times = sum(1 for row in (doc.section("Review") or "").splitlines() if SENT_BACK.search(row) and not APPROVED.search(row))
+            if doc.meta.get("status") == "done" and times >= 2 and doc.meta.get("retro") != "no" and \
+                    not re.search(r"(?<!\d)%s(?!\d)" % doc.number, looked_back):
+                self._add("warn", doc.path, "sent back %d times and no retro looks at it; offer one, or write retro: no when the owner declines" % times,
+                          "retro-due", doc=doc)
         if self.status is not None:
             for item in waiting_items(self.status):
                 if item["ref"] and item["ref"] not in tickets and item["ref"] not in decisions:

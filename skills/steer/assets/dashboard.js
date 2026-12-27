@@ -7,7 +7,7 @@
   var WHO = { you: "你定的", together: "一起定的", agent: "agent 定的" };
   var FLAG = { "evidence-stale": "驗收改了，證據還沒重做", "evidence-missing": "完成了但沒有證據", "evidence-commit": "證據對不回 commit",
     "review-missing": "沒有審查紀錄", "review-none": "沒有經過獨立審查", "review-stale": "合併的不是審過的那一版", "merge-missing": "找不到合併紀錄",
-    "ticket-phase": "沒有對到階段", "ticket-kind": "kind 只能寫 spike", "answer-missing": "探完路了但答案沒有記成決定", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂", "next-long": "「下一步」太長，只留接下來要做的",
+    "ticket-phase": "沒有對到階段", "ticket-kind": "kind 只能寫 spike", "answer-missing": "探完路了但答案沒有記成決定", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂", "retro-due": "審查打回過兩次以上，還沒回顧", "next-long": "「下一步」太長，只留接下來要做的",
     "issues-missing": "還沒有問題清單，已知的問題沒有地方列", "issue-stale": "還開著，但它的票已經完成", "issue-unproven": "寫了修好，找不到是哪個 commit 修的", "issue-quote": "是你提的，但沒有寫下你的原話" };
   var ISSUE_FROM = { you: "你", agent: "agent" };
   var SEEN_KEY = "steer-dashboard-seen", THEME_KEY = "steer-dashboard-theme", OPEN_KEY = "steer-dashboard-open";
