@@ -4,7 +4,7 @@
 
 ## 開工前讀
 
-任務書給你的票檔、項目的 `docs/WORKFLOW.md` 和 `AGENTS.md`；有畫面的票再讀 `DESIGN.md`；票的 `## References` 列的也先看。票的 `## Done when` 是驗收，`## Notes` 是技術要求；怎麼實作由你定。
+任務書給你的票檔、項目的 `docs/WORKFLOW.md`、`docs/ARCHITECTURE.md` 和 `AGENTS.md`；有畫面的票再讀 `DESIGN.md`，長的先看標題，只讀這張票的畫面用得上的章節；票的 `## References` 列的也先看。票的 `## Done when` 是驗收，`## Notes` 是技術要求；怎麼實作由你定。
 
 ## 你改什麼
 
