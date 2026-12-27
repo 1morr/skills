@@ -482,7 +482,7 @@ class EnsureTests(unittest.TestCase):
             handle.write("\n" + text + "\n")
 
     def ensure(self, name, *repos):
-        env = dict(os.environ, STEER_DASHBOARD_ORCA="off")
+        env = dict(os.environ, STEER_DASHBOARD_ORCA="off", XDG_STATE_HOME=os.path.join(self.base, "state"))
         done = subprocess.run([sys.executable, os.path.join(self.copies[name], "scripts", "dashboard.py"), "ensure",
                                "--port", str(self.port)] + list(repos), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=env, cwd=self.base, timeout=60)
@@ -516,6 +516,18 @@ class EnsureTests(unittest.TestCase):
         self.assertNotEqual(after["pid"], first["pid"])
         self.assertEqual(self.served_from(after), os.path.realpath(os.path.join(self.copies["first"], "scripts")))
         self.assertIn(os.path.realpath(self.repo.root), [os.path.realpath(r) for r in after["repos"]], "keeps what it showed")
+
+    def test_projects_added_by_hand_are_still_there_after_the_server_dies(self):
+        first = self.ensure("first")
+        self.ensure("first", self.repo.root)
+        os.kill(int(first["pid"]), 9)
+        for _ in range(50):
+            if not dashboard.port_busy(self.port):
+                break
+            time.sleep(0.1)
+        after = self.ensure("first", self.base)
+        self.assertNotEqual(after["pid"], first["pid"])
+        self.assertIn(os.path.realpath(self.repo.root), [os.path.realpath(r) for r in after["repos"]])
 
     def test_page_survives_its_copy_being_deleted_and_the_next_ensure_takes_over(self):
         first = self.ensure("first", self.repo.root)

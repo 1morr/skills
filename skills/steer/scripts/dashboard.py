@@ -13,6 +13,8 @@
 git repo（`orca repo list --json`），再加上伺服器啟動時所在的 repo。只有帶
 docs/STATUS.md 的才會出現。設 STEER_DASHBOARD_ORCA=off 就不問 Orca。
 整台電腦共用一個伺服器，誰先啟動就由那一份副本服務；另一份副本來 `ensure` 只把項目加進去。
+用 `ensure` 加進來的項目記在 ~/.local/state/steer-dashboard/repos-<埠號>.json（有設
+XDG_STATE_HOME 就在它底下），伺服器重新啟動後還在。
 正在服務的那一份自己的檔更新了，再跑一次 `ensure`（哪一份來跑都行）會從它的位置重新啟動，
 並接手原本顯示的項目；它被刪掉了，就改由來跑的這一份接手。頁面的檔在啟動時讀進記憶體。
 
@@ -510,12 +512,41 @@ def commit_detail(root, sha):
 
 class State(object):
     extra = []
+    saved = None  # the file that remembers `extra` for the next start; None keeps it in memory only
     start_repo = None
     cache = {}
     lock = threading.Lock()
     reading = threading.Lock()  # held while the projects are being read
     started = 0.0
     last = None
+
+
+def saved_path(port):
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, APP, "repos-%d.json" % port)
+
+
+def load_saved(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            rows = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    return [row for row in rows if isinstance(row, str) and os.path.isdir(row)] if isinstance(rows, list) else []
+
+
+def save_extra():
+    """Remember the projects added by hand: one kept in a worktree is in no other list."""
+    if not State.saved:
+        return
+    try:
+        os.makedirs(os.path.dirname(State.saved), exist_ok=True)
+        fresh = "%s.%d" % (State.saved, os.getpid())
+        with open(fresh, "w", encoding="utf-8") as handle:
+            json.dump(State.extra, handle, ensure_ascii=False, indent=1)
+        os.replace(fresh, State.saved)
+    except OSError:  # the page still works; only the next start forgets
+        pass
 
 
 def repo_root(path):
@@ -657,6 +688,7 @@ class Handler(BaseHTTPRequestHandler):
             for repo in urllib.parse.parse_qs(url.query).get("repo", []):
                 if os.path.isdir(repo) and repo not in State.extra:
                     State.extra.append(repo)
+                    save_extra()
             return self.send(200, json.dumps({"ok": True}))
         self.send(404, "not found", "text/plain; charset=utf-8")
 
@@ -814,7 +846,10 @@ def cmd_ensure(port, repos):
 
 
 def cmd_serve(port, repos):
+    State.saved = saved_path(port)
     State.extra = [repo_root(r) or os.path.realpath(r) for r in repos]
+    State.extra += [r for r in load_saved(State.saved) if r not in State.extra]
+    save_extra()
     State.start_repo = repo_root(os.getcwd())
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
