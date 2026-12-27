@@ -329,12 +329,14 @@ def branches(root):
 
 
 def worktrees(root):
-    """Other checkouts of this repo, where work is going on: [{path, branch, sha, time, ticket, dirty}].
+    """Other checkouts of this repo, where work is going on: [{path, branch, sha, time, ticket, dirty, merged}].
 
     dirty is the number of files with uncommitted changes, or None when git could not say.
+    merged: its commits came in with a merge, so the checkout is left over. A new checkout with no
+    commit of its own is inside HEAD too, but it sits on the main line itself.
     """
     out = git(root, "worktree", "list", "--porcelain") or ""
-    here, rows = os.path.realpath(root), []
+    here, rows, mainline = os.path.realpath(root), [], None
     for block in out.strip().split("\n\n"):
         fields = {}
         for line in block.splitlines():
@@ -348,7 +350,12 @@ def worktrees(root):
         when = (git(root, "log", "-1", "--format=%ct", sha) or "").strip() if sha else ""
         changed = git(path, "status", "--porcelain")
         match = TICKET_BRANCH.search(branch or "")
-        rows.append({"path": path, "branch": branch, "sha": sha, "time": int(when) if when.isdigit() else 0,
+        merged = False
+        if sha and git(root, "merge-base", "--is-ancestor", sha, "HEAD") is not None:
+            if mainline is None:
+                mainline = set((git(root, "rev-list", "--first-parent", "HEAD") or "").split())
+            merged = sha not in mainline
+        rows.append({"path": path, "branch": branch, "sha": sha, "time": int(when) if when.isdigit() else 0, "merged": merged,
                      "ticket": match.group(1) if match else None,
                      "dirty": None if changed is None else len(changed.splitlines())})
     return rows
@@ -373,6 +380,7 @@ def project_state(key, root):
             merges.setdefault(c["ticket"], []).append(c)
 
     tickets = []
+    finished = history.ticket_merges() if history.ok else {}
     checked_out = worktrees(root)
     for doc in project.tickets:
         link = linker(key, root, "docs/tickets")
@@ -391,7 +399,7 @@ def project_state(key, root):
         # Work in progress lives on the ticket's own branch, so the main line carries no commits for it:
         # a branch or checkout for the ticket means someone is on it, and that branch may say it is in review.
         stage = doc.meta.get("status")
-        checkouts = [w for w in checked_out if w["ticket"] == doc.number]
+        checkouts = [w for w in checked_out if w["ticket"] == doc.number and not w["merged"]]
         if stage in ("todo", "doing") and (working or checkouts):
             tips = [b["sha"] for b in working] + [w["sha"] for w in checkouts if w["sha"]]
             there = [docs_check.Doc(doc.path, git(root, "show", "%s:%s" % (sha, doc.path)) or "").meta.get("status") for sha in tips]
@@ -413,8 +421,12 @@ def project_state(key, root):
             "raw": doc.text if any(f.level == "error" for f in doc.findings) else None,
             "findings": [{"level": f.level, "code": f.code, "message": f.message, "line": f.line} for f in doc.findings],
             "commits": [sha for sha in related if sha in by_sha], "branch": working[0]["name"] if working else None,
-            "last": last,
+            "last": last, "merged": finished[doc.number]["time"] if doc.number in finished else None,
         })
+
+    issues = [{"number": i["number"], "title": i["title"], "status": i["status"], "from": i["from"], "ticket": i["ticket"],
+               "html": render(i["text"], linker(key, root, "docs")),
+               "fix": {"sha": i["fix"]["sha"], "time": i["fix"]["time"]} if i["fix"] else None} for i in project.issues]
 
     decisions = []
     for doc in project.decisions:
@@ -455,6 +467,7 @@ def project_state(key, root):
         "unverified": [inline(x.replace("\n", " "), doc_link) for x in
                        docs_check.bullet_items(status.section("Unverified") if status else "")],
         "phases": [dict(ph, html=render(ph["text"], doc_link)) for ph in project.phases], "tickets": tickets, "decisions": decisions, "retros": retros,
+        "issues": issues if read(root, "docs/ISSUES.md") is not None else None,
         "changelog": render(body_of(docs_check.Doc("", read(root, "CHANGELOG.md") or "")), linker(key, root, "")),
         "try": [{"ref": t["ref"], "html": inline(t["text"].replace("\n", " "), doc_link)} for t in trying],
         "product": None if product is None else render(

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""檢查一個項目的規劃文件：現況、階段、票、決定。
+"""檢查一個項目的規劃文件：現況、已知問題、階段、票、決定。
 
 可以單獨帶走：只用 Python 3.9 以上的標準函式庫。把這一個檔複製進任何 repo，
 接到 pre-commit 或 CI 就能用。
@@ -26,6 +26,8 @@ ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時�
 
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
   docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try 可有可無）
+  docs/ISSUES.md               標題：## <n>: <問題>；下面的欄位：- status:（open、fixed、closed）、- from:（you、agent）、- ticket:；
+                               > 開頭的是原話。沒有這個檔是 warn
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
   docs/tickets/NNN-slug.md     檔頭：status、phase、feature、reviewed、blocked、needs、risk、kind（只有 spike）
                                標題：# <票名>（它下面第一段是給用戶看的說明）、## Request、## Done when、## Evidence
@@ -43,12 +45,17 @@ TICKET_STATUSES = ("todo", "doing", "review", "done", "dropped")
 TICKET_KINDS = ("spike",)
 DECISION_STATUSES = ("accepted", "superseded")
 DECIDED_BY = ("you", "together", "agent")
+ISSUE_STATUSES = ("open", "fixed", "closed")
+ISSUE_FROM = ("you", "agent")
 STATUS_SECTIONS = ("Next", "Waiting on you", "Unverified")
 TICKET_SECTIONS = ("Request", "Done when")
+NEXT_LIMIT = 200  # characters; past this "## Next" has become a log and nobody reads it
 
 TICKET_NAME = re.compile(r"^(\d{3})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 DECISION_NAME = re.compile(r"^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 PHASE_HEADING = re.compile(r"^Phase\s+(\d+)\s*[:：]\s*(.+)$")
+ISSUE_HEADING = re.compile(r"^#?(\d+)\s*[:：]\s*(.+)$")
+ISSUE_FIELD = re.compile(r"^[-*]\s+(status|from|ticket)\s*[:：]\s*(.*)$")
 SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])")
 REF = re.compile(r"^\[(\d{3,4})\]")
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$")
@@ -330,11 +337,11 @@ class History(object):
         if self._mainline is None:
             self._mainline = []
             if self.ok:
-                fmt = "%x1e%H%x1f%P%x1f%cs%x1f%an%x1f%s%x1f%(trailers:only,unfold)%x1f"
+                fmt = "%x1e%H%x1f%P%x1f%cs%x1f%an%x1f%s%x1f%(trailers:only,unfold)%x1f%ct%x1f"
                 out = git(self.root, "log", "--first-parent", "-m", "--name-only", "--format=" + fmt) or ""
                 for block in out.split("\x1e"):
                     parts = block.split("\x1f")
-                    if len(parts) < 7:
+                    if len(parts) < 8:
                         continue
                     trailers = {}
                     for row in parts[5].splitlines():
@@ -345,10 +352,11 @@ class History(object):
                         "sha": parts[0].strip(),
                         "parents": parts[1].split(),
                         "date": parts[2],
+                        "time": int(parts[6] or 0),
                         "author": parts[3],
                         "subject": parts[4],
                         "trailers": trailers,
-                        "files": [row for row in parts[6].splitlines() if row.strip()],
+                        "files": [row for row in parts[7].splitlines() if row.strip()],
                     })
         return self._mainline
 
@@ -359,6 +367,15 @@ class History(object):
             for value in commit["trailers"].get("ticket", []):
                 for number in re.findall(r"\d{1,4}", value):
                     found.setdefault(number.zfill(3), commit)
+        return found
+
+    def issue_fixes(self):
+        """Issue number -> newest main-line commit carrying `Issue: <n>`."""
+        found = {}
+        for commit in self.mainline():
+            for value in commit["trailers"].get("issue", []):
+                for number in re.findall(r"\d+", value):
+                    found.setdefault(int(number), commit)
         return found
 
     def resolves(self, sha):
@@ -421,6 +438,7 @@ class Project(object):
         self.roadmap = None
         self.phases = []
         self.tickets = []
+        self.issues = []
         self.decisions = []
         self.unread = []
         self.history = History(self.root)
@@ -450,6 +468,7 @@ class Project(object):
         self._load_roadmap()
         self._load_tickets()
         self._load_decisions()
+        self._load_issues()
         self._check_refs()
 
     def _load_status(self):
@@ -468,6 +487,10 @@ class Project(object):
             self._add("warn", path, '"## Next" is empty', "next-empty", doc=doc)
         elif nxt and say_line(nxt) is None:
             self._add("warn", path, '"## Next" has no "> ..." line to say next', "next-say", doc=doc)
+        length = len("".join(row for row in (nxt or "").splitlines() if not row.strip().startswith(">")))
+        if length > NEXT_LIMIT:
+            self._add("warn", path, '"## Next" is %d characters; say only what comes next (%d at most)' % (length, NEXT_LIMIT),
+                      "next-long", doc=doc)
 
     def _load_roadmap(self):
         path = "docs/ROADMAP.md"
@@ -625,6 +648,62 @@ class Project(object):
                               doc.meta_lines.get("ratified"), doc=doc)
             if not doc.title:
                 self._add("error", path, 'missing "# <title>" heading', "title", doc=doc)
+
+    def _load_issues(self):
+        """docs/ISSUES.md: self.issues is [{"number", "title", "status", "from", "ticket", "text", "fix"}].
+
+        "fix" is the main-line commit that fixed it: the one with `Issue: <n>`, else the merge of its ticket.
+        """
+        path = "docs/ISSUES.md"
+        text = self._read(path)
+        if text is None:
+            if self.status is not None:
+                self._add("warn", path, "file not found; known problems have no place to be listed", "issues-missing")
+            return
+        doc = Doc(path, text)
+        rows, line = text.splitlines(), 0
+        done = dict((t.number, t.meta.get("status") == "done") for t in self.tickets)
+        fixes = self.history.issue_fixes() if self.history.ok else {}
+        merges = self.history.ticket_merges() if self.history.ok else {}
+        seen = set()
+        for heading, body in doc.sections:
+            line = next(i + 1 for i in range(line, len(rows)) if rows[i].startswith("## ") and rows[i][3:].strip() == heading)
+            match = ISSUE_HEADING.match(heading)
+            if not match:
+                self._add("error", path, 'cannot read issue heading "## %s" (expected "## 12: what is wrong")' % heading,
+                          "issue-heading", line, doc=doc)
+                continue
+            fields, rest = {}, []
+            for raw in body.splitlines():
+                field = ISSUE_FIELD.match(raw)
+                if field:
+                    fields[field.group(1)] = field.group(2).strip()
+                else:
+                    rest.append(raw)
+            number, status, who = int(match.group(1)), fields.get("status"), fields.get("from")
+            ticket = (re.findall(r"\d+", fields.get("ticket") or "") or [None])[0]
+            ticket = ticket.zfill(3) if ticket else None
+            fix = fixes.get(number) or (merges.get(ticket) if done.get(ticket) else None)
+            self.issues.append({"number": number, "title": match.group(2).strip(), "status": status, "from": who,
+                                "ticket": ticket, "text": "\n".join(rest).strip(), "fix": fix})
+            if number in seen:
+                self._add("error", path, "issue %d is listed twice" % number, "issue-duplicate", line, doc=doc)
+            seen.add(number)
+            if status not in ISSUE_STATUSES:
+                self._add("error", path, 'issue %d: status "%s" is not one of %s' % (number, status or "", ", ".join(ISSUE_STATUSES)),
+                          "issue-status", line, doc=doc)
+            if who not in ISSUE_FROM:
+                self._add("error", path, 'issue %d: from "%s" is not one of %s' % (number, who or "", ", ".join(ISSUE_FROM)),
+                          "issue-from", line, doc=doc)
+            elif who == "you" and not any(raw.strip().startswith(">") for raw in rest):
+                self._add("warn", path, "issue %d is from you but quotes nothing you said" % number, "issue-quote", line, doc=doc)
+            if ticket and ticket not in done:
+                self._add("warn", path, "issue %d: ticket %s does not exist" % (number, ticket), "ref", line, doc=doc)
+            elif status == "open" and ticket and done[ticket]:
+                self._add("warn", path, "issue %d is open but ticket %s is done" % (number, ticket), "issue-stale", line, doc=doc)
+            elif status == "fixed" and self.history.ok and fix is None:
+                self._add("warn", path, 'issue %d is fixed but no main-line commit has the trailer "Issue: %d"' % (number, number),
+                          "issue-unproven", line, doc=doc)
 
     def _front_matter(self, doc):
         for line, message in doc.meta_errors:

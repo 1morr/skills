@@ -373,3 +373,22 @@ caption .hint { margin: 2px 0 2px; } .next-box > .hint { margin-top: 6px; }
   .find { margin-top: 12px; height: calc(100dvh - 24px); }
   .t-row.s-done .c-track, .t-row.s-dropped .c-track { display: none; } .timetable .t-row.s-done .c-title { padding: 0; } .timetable .t-row.s-done, .timetable .t-row.s-dropped { padding: 4px 0; }
 }
+
+/* known problems: who said it, what is wrong, where it stands */
+.need-board + .ratify, .ratify + .issue-board { margin-top: 14px; }
+.issue-board { margin-top: 22px; } .issue-board .c-from { width: 4.2em; color: var(--soft); white-space: nowrap; } .issue-board .c-where { width: 12.5em; font-size: var(--small); color: var(--soft); font-variant-numeric: tabular-nums; }
+.issue-board summary { cursor: pointer; list-style: none; display: flex; gap: .4em; align-items: baseline; } .issue-board summary::-webkit-details-marker { display: none; } .issue-board summary:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.issue-board summary .mark { align-self: center; color: var(--soft); } .issue-board details[open] summary .mark { transform: rotate(90deg); }
+.issue-board .md { padding: 4px 0 2px calc(12px + .4em); max-width: 70ch; } .issue-board .md blockquote { padding-left: .8em; border-left: 1px solid var(--line-strong); }
+.issue-board .sub-head { padding-top: 14px; font-weight: 700; } .again { display: block; }
+.solves li { display: flex; gap: 12px; align-items: baseline; }
+/* just finished, in hand, up next */
+.now { margin-top: 14px; } .now h3 { font-size: var(--small); font-weight: 700; color: var(--soft); margin: 10px 0 2px; } .now li { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 2px 0; }
+.now-title { min-width: 0; overflow-wrap: anywhere; } a.now-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.now-note { flex: none; max-width: 45%; color: var(--soft); font-size: var(--small); font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 560px) {
+  .try-board { table-layout: fixed; } .fold-row .fold-label { white-space: nowrap; }
+  .issue-board, .issue-board caption, .issue-board tbody, .issue-board tr { display: block; } .issue-board tr { border-bottom: 1px solid var(--line); padding: 7px 0; }
+  .issue-board th, .issue-board td { display: block; width: auto; border: 0; padding: 0; } .issue-board tr.issue { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; }
+  .issue-board .c-text { grid-column: 1 / -1; grid-row: 1; } .issue-board .c-from, .issue-board .c-where { width: auto; }
+}

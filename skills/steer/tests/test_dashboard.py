@@ -36,6 +36,23 @@ Build the next ticket.
 - [001] Open the page and pick a time; the overlap shows up.
 """
 
+ISSUES = """# Issues
+
+## 1: The overlap is hard to see
+- status: open
+- from: you
+- ticket: 002
+
+> I cannot see where it overlaps
+
+## 2: Picking twice loses the first pick
+- status: fixed
+- from: agent
+- ticket: 001
+
+Pick two times; both stay.
+"""
+
 TICKET = """---
 status: {status}
 phase: 1
@@ -86,6 +103,7 @@ class Repo(object):
         self.write("README.md", "# Pick a time\n\nFor friends who can never agree on a time.\n\n## Run\n\nopen it\n")
         self.write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- Pick a time (001)\n")
         self.write("docs/STATUS.md", STATUS)
+        self.write("docs/ISSUES.md", ISSUES)
         self.write("docs/ROADMAP.md", "# Roadmap\n\n## Phase 1: Two friends\n")
         self.write("docs/ARCHITECTURE.md", "# Architecture\n\n```mermaid\nflowchart LR\n  a[Page] --> b[(Store)]\n```\n\nTwo parts.\n")
         self.write("docs/decisions/0001-one-file.md", "---\nstatus: accepted\ndecided-by: agent\n---\n# One file\n\nSimple.\n")
@@ -267,6 +285,21 @@ class StateTests(unittest.TestCase):
         self.assertEqual(rows[0]["sha"], self.shas["branch"])
         self.assertGreater(rows[0]["time"], 0)
         self.assertEqual(os.stat(index).st_mtime_ns, before, "counting uncommitted files must not refresh that checkout's index")
+
+    def test_a_checkout_left_behind_after_its_merge_is_told_from_a_new_one(self):
+        for name, args in (("side-001", ["ticket-001"]), ("side-003", ["-b", "ticket-003"])):
+            self.repo.git("worktree", "add", "-q", os.path.join(self.repo.base, name), *args)
+        state = dashboard.project_state("pick-a-time", self.repo.root)
+        self.assertEqual(dict((w["ticket"], w["merged"]) for w in state["worktrees"]), {"001": True, "003": False})
+
+    def test_known_problems_say_who_found_them_and_when_they_were_fixed(self):
+        first, second = self.state["issues"]
+        self.assertEqual((first["number"], first["status"], first["from"], first["ticket"], first["fix"]), (1, "open", "you", "002", None))
+        self.assertIn("<blockquote>I cannot see where it overlaps</blockquote>", first["html"])
+        self.assertEqual(second["fix"]["sha"], self.shas["merge"])
+        self.assertEqual(second["fix"]["time"], [t for t in self.state["tickets"] if t["number"] == "001"][0]["merged"])
+        os.remove(os.path.join(self.repo.root, "docs/ISSUES.md"))
+        self.assertIsNone(dashboard.project_state("pick-a-time", self.repo.root)["issues"], "no list is not an empty list")
 
     def test_graph_marks_ticket_and_direct_commits(self):
         by_sha = dict((c["sha"], c) for c in self.state["commits"])

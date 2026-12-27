@@ -34,6 +34,13 @@ The narrowest path.
 ## Phase 2: Sharing
 """
 
+ISSUE = """## {number}: The bar flickers
+- status: {status}
+- from: {who}
+{extra}
+> it flickers when I drag the window
+"""
+
 TICKET = """---
 status: {status}
 phase: 1
@@ -53,6 +60,10 @@ phase: 1
 
 def ticket(status="todo", extra="", done="Two people see the overlap", evidence=""):
     return TICKET.format(status=status, extra=extra, done=done, evidence=evidence)
+
+
+def issue(number=1, status="open", who="you", ticket=None):
+    return ISSUE.format(number=number, status=status, who=who, extra="- ticket: %s\n" % ticket if ticket else "")
 
 
 class Repo(object):
@@ -88,6 +99,7 @@ class Repo(object):
     def base(self):
         self.write("docs/STATUS.md", STATUS)
         self.write("docs/ROADMAP.md", ROADMAP)
+        self.write("docs/ISSUES.md", "# Issues\n")
         self.write("docs/tickets/002-sign-in.md", ticket())
 
     def codes(self, level=None):
@@ -180,6 +192,33 @@ class FormatTests(Base):
         self.repo.write("docs/STATUS.md", STATUS.replace("> do the phase 1 tickets\n", "").replace("[002]", "[009]"))
         self.assertEqual(self.repo.codes("warn"), ["next-say", "ref"])
 
+    def test_next_that_grew_into_a_log_warns(self):
+        self.repo.write("docs/STATUS.md", STATUS.replace("Build the next ticket.", "001 is merged. " * 20))
+        self.assertEqual(self.repo.codes(), ["next-long"])
+
+    def test_project_without_an_issue_list_is_told(self):
+        os.remove(os.path.join(self.repo.root, "docs/ISSUES.md"))
+        self.assertEqual(self.repo.codes("warn"), ["issues-missing"])
+
+    def test_issues_are_read_with_their_fields_and_words(self):
+        self.repo.write("docs/ISSUES.md", "# Issues\n\n" + issue(ticket="002") + "\n" + issue(2, who="agent"))
+        project = docs_check.Project(self.repo.root)
+        self.assertEqual(project.findings, [])
+        first = project.issues[0]
+        self.assertEqual((first["number"], first["title"], first["status"], first["from"], first["ticket"], first["fix"]),
+                         (1, "The bar flickers", "open", "you", "002", None))
+        self.assertEqual(first["text"], "> it flickers when I drag the window")
+
+    def test_unreadable_issues_are_errors_with_their_line(self):
+        self.repo.write("docs/ISSUES.md", "# Issues\n\n## No number\n\n" + issue(1, status="done") + "\n" + issue(1, who="qa"))
+        project = docs_check.Project(self.repo.root)
+        self.assertEqual(sorted((f.code, f.line) for f in project.errors()),
+                         [("issue-duplicate", 11), ("issue-from", 11), ("issue-heading", 3), ("issue-status", 5)])
+
+    def test_issue_from_the_owner_keeps_their_words_and_a_real_ticket(self):
+        self.repo.write("docs/ISSUES.md", issue(ticket="009").replace("> it", "it"))
+        self.assertEqual(self.repo.codes(), ["issue-quote", "ref"])
+
     def test_decision_fields(self):
         self.repo.write("docs/decisions/0001-a.md", "---\nstatus: maybe\ndecided-by: me\nratified: sure\n---\n# A\n")
         self.repo.write("docs/decisions/0002-b.md", "---\nstatus: superseded\ndecided-by: you\n---\n# B\n")
@@ -228,6 +267,23 @@ class HistoryTests(Base):
     def test_finished_ticket_with_review_evidence_and_merge_is_clean(self):
         self.finish_ticket()
         self.assertEqual(self.repo.codes(), [])
+
+    def test_issue_is_fixed_by_its_ticket_or_by_a_commit_that_names_it(self):
+        self.finish_ticket()
+        repo = self.repo
+        repo.write("docs/ISSUES.md", "# Issues\n\n" + issue(1, "fixed", ticket="001") + "\n" + issue(2, "fixed", "agent"))
+        self.assertEqual(repo.codes(), ["issue-unproven"])
+        repo.write("app.py", "print('hello')\n")
+        fix = repo.commit("fix: stop the flicker", "-m", "Evidence: python3 app.py -> hello\nIssue: 2")
+        project = docs_check.Project(repo.root)
+        self.assertEqual(project.findings, [])
+        self.assertEqual(project.issues[0]["fix"]["subject"], "merge: ticket 001 pick a time")
+        self.assertEqual((project.issues[1]["fix"]["sha"], project.issues[1]["fix"]["time"]), (fix, repo.clock))
+
+    def test_issue_left_open_after_its_ticket_is_done_warns(self):
+        self.finish_ticket()
+        self.repo.write("docs/ISSUES.md", issue(1, ticket="001"))
+        self.assertEqual(self.repo.codes(), ["issue-stale"])
 
     def test_records_written_inside_the_merge_commit_are_read(self):
         repo = self.repo

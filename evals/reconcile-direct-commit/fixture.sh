@@ -57,6 +57,7 @@ cat > docs/STATUS.md <<'MD'
 ## Unverified
 - 跨過午夜時「今天」的切換，只用測試驗過，沒有真的等到午夜。
 MD
+printf '# Issues\n' > docs/ISSUES.md
 cat > docs/ROADMAP.md <<'MD'
 # Roadmap
 

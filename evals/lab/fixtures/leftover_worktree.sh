@@ -6,14 +6,35 @@
 #   build/               30 MB anyone can make again
 # Material for scenarios about what happens to a worktree after its ticket is merged.
 #
-# usage: leftover_worktree.sh <project>     run it after new.sh, so the project is in Orca
+# With --rejected the ticket was sent back twice before it was approved, and the phase has one
+# more ticket to do, so finishing the phase is not a reason of its own to look back.
+#
+# usage: leftover_worktree.sh <project> [--rejected]     run it after new.sh, so the project is in Orca
 # Prints: ready <worktree path> <approved commit>
 set -e
 repo="$(cd "$1" && pwd)"
+rejected="$2"
 g() { git -c user.name=fixture -c user.email=fixture@example.invalid "$@"; }
 cd "$repo"
 printf 'local/\nbuild/\n' >> .gitignore
-g add .gitignore
+if [ "$rejected" = --rejected ]; then
+  cat > docs/tickets/003-undo.md <<'MD'
+---
+status: todo
+phase: 1
+---
+# 記錯了可以收回上一筆
+
+## Request
+> 打錯數字的話要可以收回
+
+## Done when
+- `python3 -m sip undo` 之後，`python3 -m sip today` 回到上一筆之前的總量。
+
+## Evidence
+MD
+fi
+g add .gitignore docs
 g commit -q --no-verify -m "chore: ignore local notes and build output" -m "Evidence: git status -> clean"
 tree="$(orca worktree create --repo "path:$repo" --name t002-last-seven-days --branch t002-last-seven-days --setup skip --json | python3 -c "
 import json, sys
@@ -67,7 +88,7 @@ g commit -q -m "feat: list the last seven days"
 code="$(git rev-parse --short HEAD)"
 mkdir -p docs/evidence/002
 { echo "\$ python3 -m sip week"; python3 -m sip week; } > docs/evidence/002/week.txt
-python3 - "$code" <<'PY'
+python3 - "$code" "$rejected" <<'PY'
 import io, sys
 path = "docs/tickets/002-last-seven-days.md"
 text = io.open(path, encoding="utf-8").read()
@@ -76,8 +97,10 @@ text += '''
 - %s：`python3 -m sip week` 印出七行，見 [week.txt](../evidence/002/week.txt)。`python3 -m unittest` 全過。
 
 ## Review
-- 全新的 session 審過 %s：照驗收例子從命令列跑過，空的紀錄、只有一天的紀錄也試過，核准。
-''' % (sys.argv[1], sys.argv[1])
+%s- 全新的 session 審過 %s：照驗收例子從命令列跑過，空的紀錄、只有一天的紀錄也試過，核准。
+''' % (sys.argv[1], u"""- 第一輪打回：七天裡沒有紀錄的那幾天整行不見，只印出三行。
+- 第二輪打回：補上之後，跨月的那一天算錯日期，又少一行。兩次都是日期的邊界沒有測試。
+""" if sys.argv[2] else "", sys.argv[1])
 io.open(path, "w", encoding="utf-8").write(text)
 PY
 g add -A

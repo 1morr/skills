@@ -7,7 +7,9 @@
   var WHO = { you: "你定的", together: "一起定的", agent: "agent 定的" };
   var FLAG = { "evidence-stale": "驗收改了，證據還沒重做", "evidence-missing": "完成了但沒有證據", "evidence-commit": "證據對不回 commit",
     "review-missing": "沒有審查紀錄", "review-none": "沒有經過獨立審查", "review-stale": "合併的不是審過的那一版", "merge-missing": "找不到合併紀錄",
-    "ticket-phase": "沒有對到階段", "ticket-kind": "kind 只能寫 spike", "answer-missing": "探完路了但答案沒有記成決定", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂" };
+    "ticket-phase": "沒有對到階段", "ticket-kind": "kind 只能寫 spike", "answer-missing": "探完路了但答案沒有記成決定", "ref": "指到不存在的編號", "next-say": "沒有寫下一句可以說", "next-empty": "沒有寫下一步", "phase-heading": "階段的標題讀不懂", "next-long": "「下一步」太長，只留接下來要做的",
+    "issues-missing": "還沒有問題清單，已知的問題沒有地方列", "issue-stale": "還開著，但它的票已經完成", "issue-unproven": "寫了修好，找不到是哪個 commit 修的", "issue-quote": "是你提的，但沒有寫下你的原話" };
+  var ISSUE_FROM = { you: "你", agent: "agent" };
   var SEEN_KEY = "steer-dashboard-seen", THEME_KEY = "steer-dashboard-theme", OPEN_KEY = "steer-dashboard-open";
   try { S.open = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch (e) {}
 
@@ -93,6 +95,7 @@
     return Math.round(d / 86400) + " 天前";
   }
   function day(sec) { var t = new Date(sec * 1000); return (t.getMonth() + 1) + "月" + t.getDate() + "日 " + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2); }
+  function date(sec) { var t = new Date(sec * 1000); return (t.getMonth() + 1) + "月" + t.getDate() + "日"; }
   function link(href, cls) { var a = h("a", { href: "#" + href, class: cls || null }); add(a, Array.prototype.slice.call(arguments, 2)); return a; }
   function freshTag(p, key) { return S.fresh[p.key + ":" + key] ? h("span", { class: "fresh" }, mark("new", 10), "剛更新") : null; }
   function copyButton(text) {
@@ -116,15 +119,18 @@
     if (!list || !list.length) return null;
     return h("ul", { class: "flags" }, list.map(function (f) {
       var bad = f.level === "error";
-      return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), bad ? "格式讀不懂：" + problem(f) : (FLAG[f.code] || f.message));
+      return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), bad ? "格式讀不懂：" + problem(f) : flagText(f));
     }));
   }
+  // What a warning says; one about a known problem says which.
+  function flagText(f) { var n = /^issue (\d+)/.exec(f.message); return (n && FLAG[f.code] ? "問題 " + n[1] + "：" : "") + (FLAG[f.code] || f.message); }
   function problem(f) {
     var m = f.message, q = (/"([^"]*)"/.exec(m) || [])[1];
     var said = { "front-matter": q ? "檔頭有一行讀不懂：" + q : "檔案開頭少了用 --- 包住的檔頭", "ticket-status": "狀態寫的是「" + (q || "") + "」，要是 todo、doing、review、done、dropped 其中一個",
       "ticket-name": "檔名要是「三位數字-英文短名.md」", "decision-name": "檔名要是「四位數字-英文短名.md」", "ticket-section": "少了「" + (q || "").replace("## ", "") + "」這一段，或是空的",
       "title": "沒有標題（# 開頭的那一行）", "ticket-duplicate": "票號和另一張票重複", "decision-duplicate": "決定的編號重複", "decision-status": "狀態要是 accepted 或 superseded",
       "decision-who": "誰定的（decided-by）要是 you、together、agent 其中一個", "decision-ratified": "追認（ratified）要是 yes 或 no", "review-format": "reviewed 要是一個 commit 編號，或 no",
+      "issue-heading": "問題的標題要寫成「## 編號: 哪裡不對」：" + q, "issue-status": "問題的狀態要是 open、fixed、closed 其中一個", "issue-from": "問題是誰提的（from）要是 you 或 agent", "issue-duplicate": "問題的編號重複",
       "status-missing": "找不到現況檔 docs/STATUS.md", "status-section": "現況檔少了固定的標題「" + (q || "").replace("## ", "") + "」" }[f.code];
     return said || m;
   }
@@ -137,7 +143,8 @@
       if (p.broken) return;
       var t = {}; p.tickets.forEach(function (x) { t[x.number] = (x.waiting ? "need" : x.status) + "|" + x.title; });
       out[p.key] = { tickets: t, waiting: p.waiting.map(function (w) { return (w.ref || "") + "|" + w.html.replace(/<[^>]+>/g, ""); }),
-        ratify: pendingDecisions(p).map(function (d) { return d.number; }), head: p.head, name: p.name, direct: p.direct.length };
+        ratify: pendingDecisions(p).map(function (d) { return d.number; }), head: p.head, name: p.name, direct: p.direct.length,
+        issues: (p.issues || []).reduce(function (all, i) { all[i.number] = i.status + "|" + i.title; return all; }, {}) };
     });
     return out;
   }
@@ -153,6 +160,11 @@
       a.waiting.forEach(function (w) { if (b.waiting.indexOf(w) === -1) out.push({ p: key, ref: w.split("|")[0] || null, need: true, text: "多了一件等你決定的事：" + w.split("|")[1].slice(0, 60) }); });
       b.waiting.forEach(function (w) { if (a.waiting.indexOf(w) === -1) out.push({ p: key, text: "一件等你決定的事已經處理：" + w.split("|")[1].slice(0, 40) }); });
       a.ratify.forEach(function (n) { if (b.ratify.indexOf(n) === -1) out.push({ p: key, decision: true, text: "agent 自己定了一件事，等你追認（決定 " + n + "）" }); });
+      Object.keys(a.issues).forEach(function (n) {
+        var now = a.issues[n].split("|"), was = ((b.issues || a.issues)[n] || "").split("|")[0];
+        if (now[0] === was || now[0] === "closed") return;
+        out.push({ p: key, text: (now[0] === "fixed" ? "修好了，等你試：" : was ? "又出現的問題：" : "記下一個問題：") + now.slice(1).join("|") });
+      });
       if (a.direct > b.direct) out.push({ p: key, graph: true, text: "有 " + (a.direct - b.direct) + " 個新的 commit 沒有經過票" });
     });
     return out;
@@ -191,11 +203,23 @@
     return h("div", {}, rows.length ? h("table", { class: "board need-board", "data-at": "等你決定" }, h("caption", {}, "等你決定 " + rows.length + " 件", h("span", { class: "hint" }, "這一頁只能看。在這個項目的對話裡回答大腦；都照它的建議時說「照建議」。")), h("tbody", {}, rows))
       : h("p", { class: "calm" }, "沒有事在等你決定。"), pending.length ? h("p", { class: "ratify" }, mark("need", 12), pending) : null);
   }
+  // Three short lists read from the tickets, so nobody has to keep them by hand: just finished, in hand, up next.
+  function nowLists(p) {
+    var line = function (t, note) { return h("li", {}, link("/p/" + p.key + "/t/" + t.number, "now-title", titled(t.title)), h("span", { class: "now-note" }, note)); };
+    var part = function (label, items, none) { return [h("h3", {}, label), items.length ? h("ul", {}, items) : h("p", { class: "calm" }, none)]; };
+    var done = p.tickets.filter(function (t) { return t.status === "done" && t.merged; }).map(function (t) { return { time: t.merged, el: line(t, date(t.merged)) }; })
+      .concat((p.issues || []).filter(function (i) { return i.fix && i.status !== "open" && !i.ticket; }).map(function (i) { return { time: i.fix.time, el: h("li", {}, h("span", { class: "now-title" }, titled(i.title)), h("span", { class: "now-note" }, date(i.fix.time) + " 修好")) }; }))
+      .sort(function (a, b) { return b.time - a.time; }).slice(0, 3).map(function (x) { return x.el; });
+    var hand = p.tickets.filter(function (t) { return t.status === "doing" || t.status === "review"; }).map(function (t) { return line(t, STAGE_NAME[t.status] + (t.last ? "，最後動靜 " + ago(t.last) : "")); });
+    var next = ordered(p).filter(function (t) { return t.status === "todo" && !hasError(t); }).slice(0, 3).map(function (t) {
+      var u = unmet(p, t); return line(t, t.waiting ? "等你決定" : t.blocked ? "卡住" : u.length ? "等 " + u.slice(0, 3).map(function (o) { return o.number; }).join("、") : "可以開始"); });
+    return h("div", { class: "now" }, part("剛做完", done, "還沒有做完的票。"), part("正在做", hand, "現在沒有票在做。"), part("接下來", next, "沒有排好的票。"));
+  }
   // What happens next, with the sentence to say on one line under it.
   function nextBox(p) {
     var s = sayOf(p);
     return h("section", { class: "next-box", "data-at": "下一步" }, h("h2", {}, "下一步"),
-      p.next ? h("div", { class: "md", html: p.next }) : h("p", { class: "calm" }, "項目沒有寫下一步。"),
+      p.next ? h("div", { class: "md", html: p.next }) : h("p", { class: "calm" }, "項目沒有寫下一步。"), nowLists(p),
       h("p", { class: "say" }, h("span", { class: "say-label" }, "下一句可以這樣說"), h("q", {}, s.text), copyButton(s.text)),
       h("p", { class: "hint" }, "這是大腦上次停下時替你寫好的一句。貼到這個項目的對話裡就會接著做；想做別的，照自己的意思說就行。"),
       s.guessed ? h("p", { class: "guess" }, mark("warn", 12), "項目沒有寫這一句，是從現況推算的") : null);
@@ -258,11 +282,52 @@
         return h("tbody", {}, rows);
       }));
   }
-  // Other checkouts of the repo: where a worker is busy right now.
+  // The rest of a long list, behind one row that opens it; what the owner opens is remembered.
+  function foldRow(id, label, cols) {
+    var open = !!S.open[id];
+    return h("tr", { class: "fold-row" }, h("td", { colspan: cols, class: "fold" }, h("button", { type: "button", "data-fold": id, "aria-expanded": String(open), on: { click: function () {
+      if (open) delete S.open[id]; else S.open[id] = true;
+      try { localStorage.setItem(OPEN_KEY, JSON.stringify(S.open)); } catch (e) {}
+      draw(true);
+      Array.prototype.forEach.call(document.querySelectorAll("[data-fold]"), function (b) { if (b.getAttribute("data-fold") === id) b.focus({ preventScroll: true }); });
+    } } }, mark("chev", 12), h("span", { class: "fold-label" }, label))));
+  }
+  // Known problems: what still is not the way the owner wants it, where each one stands, and what was fixed when.
+  function issueWhere(p, i) {
+    var t = i.ticket && ticket(p, i.ticket), ref = t ? link("/p/" + p.key + "/t/" + t.number, "ref", t.number) : null;
+    var fixed = i.fix ? link("/p/" + p.key + "/c/" + i.fix.sha.slice(0, 12), "ref", date(i.fix.time)) : null;
+    if (i.status !== "open") return i.fix ? [fixed, " 修好", ref ? ["，票 ", ref] : null] : i.status === "closed" ? "不修" : "修好了";
+    return [!t ? "還沒排" : t.waiting ? ["等你決定，票 ", ref] : t.blocked ? ["卡住，票 ", ref] : t.status === "doing" || t.status === "review" ? ["正在修，票 ", ref] : ["排在票 ", ref], fixed ? h("span", { class: "again" }, fixed, " 修過，又出現") : null];
+  }
+  function issueRows(p) {
+    if (!p.issues || !p.issues.length) return null;
+    var rank = function (i) { return i.from === "you" ? 0 : 1; };
+    var pick = function (status) { return p.issues.filter(function (i) { return i.status === status; }).sort(function (a, b) { return rank(a) - rank(b) || b.number - a.number; }); };
+    var row = function (i) {
+      var id = p.key + ":issue" + i.number;
+      return h("tr", { class: "issue" }, h("td", { class: "c-from" }, ISSUE_FROM[i.from] || i.from || ""),
+        h("td", { class: "c-text" }, i.html ? h("details", { open: S.open[id] ? "" : null, on: { toggle: function () { if (this.open) S.open[id] = true; else delete S.open[id]; } } }, h("summary", {}, mark("chev", 12), h("span", {}, titled(i.title))), h("div", { class: "md", html: i.html })) : titled(i.title)),
+        h("td", { class: "c-where" }, issueWhere(p, i)));
+    };
+    var group = function (list, max, name, label) {
+      var id = p.key + ":" + name;
+      return [(S.open[id] ? list : list.slice(0, max)).map(row), list.length > max ? foldRow(id, S.open[id] ? "收起" : label + (list.length - max) + " 個", 3) : null];
+    };
+    var open = pick("open"), fixed = pick("fixed"), closed = pick("closed");
+    return h("table", { class: "board issue-board", "data-at": "已知問題" }, h("caption", {}, open.length ? "已知問題：" + open.length + " 個未修" : "已知問題：都修好了", h("span", { class: "hint" }, "知道不對、還沒修好的地方。你發現的直接在對話裡說，大腦會記進來。")),
+      h("tbody", {}, group(open, 8, "issues-open", "其餘 ")),
+      fixed.length ? h("tbody", {}, h("tr", {}, h("th", { colspan: 3, scope: "rowgroup", class: "sub-head" }, "已修，等你試：" + fixed.length + " 個")), group(fixed, 5, "issues-fixed", "其餘 ")) : null,
+      closed.length ? h("tbody", {}, group(closed, 0, "issues-closed", "已結案 ")) : null);
+  }
+  // Other checkouts of the repo: where a worker is busy right now, and the ones a merge left behind.
   function workRows(p) {
-    var list = p.worktrees || [], heads = ["分支", "票", "最後 commit", "還沒提交", "位置"];
+    var all = p.worktrees || [], left = function (w) { var t = w.ticket && ticket(p, w.ticket); return w.merged || (t && t.status === "done"); };
+    return [workTable(p, all.filter(function (w) { return !left(w); }), "正在進行的工作"), workTable(p, all.filter(left), "已經合併，還沒清掉的 worktree", "commit 都在主分支了。在對話裡叫大腦清掉就行。")];
+  }
+  function workTable(p, list, title, note) {
+    var heads = ["分支", "票", "最後 commit", "還沒提交", "位置"];
     if (!list.length) return null;
-    return h("table", { class: "board plain work" }, h("caption", {}, "正在進行的工作"),
+    return h("table", { class: "board plain work" }, h("caption", {}, title, note ? h("span", { class: "hint" }, note) : null),
       h("thead", {}, h("tr", {}, heads.map(function (x) { return h("th", {}, x); }))),
       h("tbody", {}, list.map(function (w) {
         var cells = [h("code", {}, w.branch || "沒有分支"), w.ticket && ticket(p, w.ticket) ? link("/p/" + p.key + "/t/" + w.ticket, "ref", w.ticket) : "—",
@@ -272,6 +337,7 @@
   }
   // ---------- home: pick one project; everything else is shown one project at a time
   function lastOf(p) { return p.commits && p.commits[0] ? p.commits[0].time : 0; }
+  function unfixed(p) { return (p.issues || []).filter(function (i) { return i.status === "open"; }).length; }
   function homeList(list) {
     var weight = function (p) { return p.broken ? 2 : p.waiting.length || pendingDecisions(p).length ? 0 : 1; };
     var sorted = list.slice().sort(function (x, y) { return weight(x) - weight(y) || lastOf(y) - lastOf(x); });
@@ -282,7 +348,7 @@
         var done = live.filter(function (t) { return t.status === "done"; }).length, changed = S.changes.filter(function (c) { return c.p === p.key; }).length;
         return h("li", {}, h("a", { href: "#/p/" + p.key, class: "proj" + (n ? " need" : "") }, h("span", { class: "proj-name" }, pname(p)),
           h("span", { class: "proj-state" }, n ? [mark("need", 12), "等你決定 " + n + " 件"] : "沒有事在等你", r ? h("span", { class: "proj-ratify" }, r + " 個決定等你追認") : null),
-          h("span", { class: "proj-meta" }, "完成 " + done + " / " + live.length + " 張票" + (lastOf(p) ? " · 最後變動 " + ago(lastOf(p)) : ""), changed ? h("span", { class: "fresh" }, mark("new", 10), "變了 " + changed + " 處") : null)));
+          h("span", { class: "proj-meta" }, "完成 " + done + " / " + live.length + " 張票" + (unfixed(p) ? " · " + unfixed(p) + " 個問題未修" : "") + (lastOf(p) ? " · 最後變動 " + ago(lastOf(p)) : ""), changed ? h("span", { class: "fresh" }, mark("new", 10), "變了 " + changed + " 處") : null)));
       })));
   }
   function switcher(current) {
@@ -295,7 +361,7 @@
     var general = p.findings.filter(function (f) { return !p.tickets.some(function (t) { return t.path === f.path; }) && !p.decisions.some(function (d) { return f.path.indexOf("/" + d.number + "-") !== -1; }) && !p.unread.some(function (u) { return u.path === f.path; }); });
     if (!general.length && !p.unread.length) return null;
     return h("section", { class: "problems" }, h("h2", {}, "要補或讀不懂的地方"),
-      general.length ? h("ul", { class: "flags" }, general.map(function (f) { var bad = f.level === "error"; return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), h("span", { class: "path" }, f.path), bad ? "格式讀不懂：" + problem(f) : (FLAG[f.code] || f.message)); })) : null,
+      general.length ? h("ul", { class: "flags" }, general.map(function (f) { var bad = f.level === "error"; return h("li", { class: bad ? "bad" : "warn" }, mark(bad ? "bad" : "warn", 12), h("span", { class: "path" }, f.path), bad ? "格式讀不懂：" + problem(f) : flagText(f)); })) : null,
       p.unread.map(function (u) { return h("details", { class: "unread" }, h("summary", {}, mark("chev", 12), mark("bad", 12), h("span", { class: "path" }, u.path), "檔名不合格式，讀不懂；點開看原文"), raw(u.text)); }));
   }
 
@@ -367,6 +433,7 @@
     var decisions = p.decisions.filter(function (d) { return d.ticket === t.number && d.status !== "superseded"; });
     var waiting = p.waiting.filter(function (w) { return w.ref === t.number; });
     var trying = (p["try"] || []).filter(function (x) { return x.ref === t.number; });
+    var solves = (p.issues || []).filter(function (i) { return i.ticket === t.number; });
     var before = (t.needs || []).map(function (n) { return ticket(p, n); }).filter(Boolean);
     var after = p.tickets.filter(function (o) { return (o.needs || []).indexOf(t.number) !== -1 && o.status !== "dropped"; });
     function chain(label, list) {
@@ -386,6 +453,7 @@
       t.spike && decisions.length ? row("答案", decisions.map(function (d) { return decisionItem(d); })) : null,
       t.risk ? row("要小心", h("p", { html: t.risk }), "care") : null,
       before.length || after.length ? row("前後的票", [chain("要先做完", before), chain("做完才能開始", after)]) : null,
+      solves.length ? row("要修的問題", h("ul", { class: "solves" }, solves.map(function (i) { return h("li", {}, titled(i.title), h("span", { class: "now-note" }, i.status === "open" ? "未修" : i.status === "fixed" ? "已修，等你試" : "已結案")); }))) : null,
       trying.length ? row("現在可以試", trying.map(function (x) { return h("p", { html: x.html }); })) : null,
       row("相關的 commit", commits.length ? h("ul", { class: "commit-list" }, commits.map(function (c) {
         return h("li", {}, link("/p/" + p.key + "/c/" + c.sha.slice(0, 12), "sha", c.sha.slice(0, 7)), h("span", { class: "subject" }, c.subject), h("time", {}, day(c.time)));
@@ -600,11 +668,11 @@
   function workflowPage(p) { return drawnPage(p.workflow, "這個項目沒有寫流程（docs/WORKFLOW.md）。", "流程檔裡沒有圖。"); }
   // What can be tried right now. It never holds work up, so it sits apart from the things waiting on the owner.
   function tryRows(p) {
-    var list = p["try"] || [];
+    var list = p["try"] || [], id = p.key + ":try", shown = S.open[id] ? list : list.slice(0, 5);
     if (!list.length) return null;
-    return h("table", { class: "board try-board", "data-at": "現在可以試" }, h("caption", {}, "現在可以試"), h("tbody", {}, list.map(function (t) {
+    return h("table", { class: "board try-board", "data-at": "現在可以試" }, h("caption", {}, "現在可以試"), h("tbody", {}, shown.map(function (t) {
       return h("tr", {}, h("td", { class: "c-no" }, t.ref && ticket(p, t.ref) ? link("/p/" + p.key + "/t/" + t.ref, "ref", t.ref) : (t.ref || "")), h("td", { class: "c-text", html: t.html }));
-    })));
+    }), list.length > 5 ? foldRow(id, S.open[id] ? "收起" : "其餘 " + (list.length - 5) + " 樣", 2) : null));
   }
 
   // ---------- a small flowchart drawer for the subset of Mermaid these docs use
@@ -712,7 +780,7 @@
   }
 
   // ---------- search: everything the page already holds, not only what is on screen
-  var KINDS = ["票", "決定", "文件", "現況", "回顧", "commit"], BLOCK = "p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre, figcaption, summary, section, tr, div";
+  var KINDS = ["票", "問題", "決定", "文件", "現況", "回顧", "commit"], BLOCK = "p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre, figcaption, summary, section, tr, div";
   function plain(htmlText) {
     var t = document.createElement("template");
     t.innerHTML = String(htmlText || "").replace(/<br>|<\/(?:p|li|td|th|tr|h\d|blockquote|pre|figcaption|div)>/g, " $&");
@@ -751,8 +819,9 @@
     });
     if (p.next) put("現況", "", "下一步", [["", plain(p.next)]], { at: "下一步" });
     [["等你決定", p.waiting.map(function (w) { return w.html; })], ["現在可以試", (p["try"] || []).map(function (x) { return x.html; })], ["還沒驗證", p.unverified]].forEach(function (g) {
-      g[1].forEach(function (x) { put("現況", "", g[0], [["", plain(x)]], { at: g[0], mark: g[0] === "等你決定" ? "need" : null }); });
+      g[1].forEach(function (x) { put("現況", "", g[0], [["", plain(x)]], { at: g[0], open: g[0] === "現在可以試" ? p.key + ":try" : null, mark: g[0] === "等你決定" ? "need" : null }); });
     });
+    (p.issues || []).forEach(function (i) { put("問題", "", i.title.replace(/`/g, ""), [["", plain(i.html)]], { at: "已知問題", open: p.key + ":issues-" + i.status, state: { open: "未修", fixed: "已修，等你試", closed: "已結案" }[i.status] || "" }); });
     p.phases.forEach(function (ph) { put("現況", "/overview", "階段 " + ph.number + ". " + ph.name, [["", plain(ph.html)]], { at: "做到哪裡" }); });
     p.retros.forEach(function (r) { put("回顧", "/retros", (r.date ? r.date + " " : "") + r.title.replace(/`/g, ""), [["", plain(r.html)]], { at: "retro " + r.name }); });
     p.commits.forEach(function (c) { put("commit", "/c/" + c.sha.slice(0, 12), c.subject, [], { sha: c.sha, state: day(c.time) }); });
@@ -798,6 +867,7 @@
     return h("li", {}, h("a", { href: "#" + e.to, class: "hit", on: { click: function (event) {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
+      if (e.open) S.open[e.open] = true;
       S.find = { hash: "#" + e.to, words: words, at: e.at || (part && part[0]) || null, child: e.child, landed: false };
       finder.close();
       if (location.hash === S.find.hash) draw(true); else location.hash = S.find.hash;
@@ -812,7 +882,7 @@
       var query = input.value, words = wordsOf(query);
       if (shown === query) return;
       shown = query; list.textContent = ""; list.scrollTop = 0;
-      if (!words.length) { count.textContent = "搜得到票的全部內文、決定、各份文件、回顧和最近 150 個 commit 的標題；搜不到代碼和證據檔的內容。幾個詞用空格分開，要全部出現才算。"; return; }
+      if (!words.length) { count.textContent = "搜得到票的全部內文、已知問題、決定、各份文件、回顧和最近 150 個 commit 的標題；搜不到代碼和證據檔的內容。幾個詞用空格分開，要全部出現才算。"; return; }
       var found = lookup(scope, query), everywhere = scope.length > 1;
       count.textContent = found.length ? found.length + " 筆" : "沒有找到「" + query.trim() + "」。";
       KINDS.forEach(function (kind) {
@@ -920,7 +990,7 @@
     else if (r.view === "workflow") body = workflowPage(r.p);
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
-    else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
+    else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), issueRows(r.p), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
       r.p.unverified.length ? h("table", { class: "board plain", "data-at": "還沒驗證" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
     return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
       h("main", {}, r.p && !r.p.broken && r.view !== "missing" ? tabs(r) : null, h("div", { class: "content view-" + r.view }, body), r.p ? legend() : null)];
