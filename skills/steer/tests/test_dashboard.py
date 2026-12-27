@@ -520,6 +520,7 @@ class EnsureTests(unittest.TestCase):
                                "--port", str(self.port)] + list(repos), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=env, cwd=self.base, timeout=60)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.said = done.stdout.decode("utf-8")
         return dashboard.ping(self.port)
 
     def stop(self):
@@ -549,6 +550,16 @@ class EnsureTests(unittest.TestCase):
         self.assertNotEqual(after["pid"], first["pid"])
         self.assertEqual(self.served_from(after), os.path.realpath(os.path.join(self.copies["first"], "scripts")))
         self.assertIn(os.path.realpath(self.repo.root), [os.path.realpath(r) for r in after["repos"]], "keeps what it showed")
+
+    def test_ensure_names_the_checkouts_a_merge_left_behind(self):
+        side = os.path.join(self.repo.base, "side-001")
+        self.repo.git("worktree", "add", "-q", side, "ticket-001")
+        self.repo.git("worktree", "add", "-q", os.path.join(self.repo.base, "side-002"), "1morr/ticket-002")
+        for _ in ("started", "already running"):
+            self.ensure("first", self.repo.root)
+            lines = [line for line in self.said.splitlines() if line.startswith("left over: ")]
+            self.assertEqual(len(lines), 1, self.said)
+            self.assertIn("side-001", lines[0])
 
     def test_projects_added_by_hand_are_still_there_after_the_server_dies(self):
         first = self.ensure("first")

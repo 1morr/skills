@@ -18,7 +18,8 @@ XDG_STATE_HOME 就在它底下），伺服器重新啟動後還在。
 正在服務的那一份自己的檔更新了，再跑一次 `ensure`（哪一份來跑都行）會從它的位置重新啟動，
 並接手原本顯示的項目；它被刪掉了，就改由來跑的這一份接手。頁面的檔在啟動時讀進記憶體。
 
-輸出：`ensure` 印一行網址（失敗時印原因，結束碼 1）；`state` 印 JSON。
+輸出：`ensure` 印一行網址（失敗時印原因，結束碼 1），接着這些 repo 每有一個已經合併、還沒清掉的
+worktree 就印一行 `left over: <路徑> (merged; clear it with clear_worktree.py)`；`state` 印 JSON。
 頁面本身是 ../assets/dashboard.{html,css,js}。
 讀 git 時不上鎖，所以不會改變任何 worktree 的狀態。
 只用 Python 3.9 以上的標準函式庫。
@@ -810,9 +811,18 @@ def stale(info):
     return not os.path.isfile(os.path.join(home, "dashboard.py")) or source_hash(home) != info.get("source")
 
 
+def print_left_over(repos):
+    """Name merged checkouts here, where every conversation starts: a rule to go and look for them was skipped."""
+    for repo in repos:
+        for row in worktrees(repo):
+            if row["merged"]:
+                print("left over: %s (merged; clear it with clear_worktree.py)" % row["path"])
+
+
 def cmd_ensure(port, repos):
     url = "http://127.0.0.1:%d/" % port
     repos = [repo_root(r) or os.path.realpath(r) for r in repos] or ([repo_root(os.getcwd())] if repo_root(os.getcwd()) else [])
+    asked = list(repos)
     info = ping(port)
     launcher = os.path.abspath(__file__)
     if info and info.get("app") == APP and stale(info):
@@ -841,6 +851,7 @@ def cmd_ensure(port, repos):
             except Exception:
                 pass
         print(url)
+        print_left_over(asked)
         return 0
     if port_busy(port):
         print("port %d is taken by another program; set STEER_DASHBOARD_PORT or pass --port" % port)
@@ -852,6 +863,7 @@ def cmd_ensure(port, repos):
     for _ in range(50):
         if ping(port):
             print(url)
+            print_left_over(asked)
             return 0
         time.sleep(0.2)
     print("the dashboard did not start; see %s" % log_path)
