@@ -408,16 +408,28 @@ def project_state(key, root):
         # a branch or checkout for the ticket means someone is on it, and that branch may say it is in review.
         stage = doc.meta.get("status")
         checkouts = [w for w in checked_out if w["ticket"] == doc.number and not w["merged"]]
+        copies = [doc]  # where the ticket says who works on it: its branch while in progress, the main line after
         if stage in ("todo", "doing") and (working or checkouts):
             tips = [b["sha"] for b in working] + [w["sha"] for w in checkouts if w["sha"]]
-            there = [docs_check.Doc(doc.path, git(root, "show", "%s:%s" % (sha, doc.path)) or "").meta.get("status") for sha in tips]
-            stage = "review" if "review" in there else "doing"
+            there = [docs_check.Doc(doc.path, git(root, "show", "%s:%s" % (sha, doc.path)) or "") for sha in tips]
+            stage = "review" if "review" in [copy.meta.get("status") for copy in there] else "doing"
+            copies = there + copies
+
+        def who(key):
+            for copy in copies:
+                value = copy.meta.get(key)
+                if isinstance(value, list):
+                    value = "、".join(str(v) for v in value)
+                if isinstance(value, str) and value.strip():
+                    return value.strip()
+            return None
         feature = doc.meta.get("feature")
         tickets.append({
             "number": doc.number, "title": doc.title or doc.path, "status": stage,
             "feature": feature if isinstance(feature, str) and feature else None,
             "spike": doc.meta.get("kind") == "spike",
             "phase": doc.meta.get("phase"), "blocked": doc.meta.get("blocked"), "reviewed": doc.meta.get("reviewed"),
+            "worker": who("worker"), "reviewer": who("reviewer"),
             "waiting": doc.number in waiting_refs, "path": doc.path, "afterFact": "after-the-fact" in doc.flags,
             "lead": render(doc.intro(), link), "needs": docs_check.needs_of(doc),
             "risk": inline(str(doc.meta["risk"]), link) if doc.meta.get("risk") and not isinstance(doc.meta["risk"], list) else None,

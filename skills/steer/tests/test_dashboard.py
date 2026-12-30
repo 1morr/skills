@@ -278,6 +278,26 @@ class StateTests(unittest.TestCase):
         self.assertEqual(ticket()["status"], "review")
         self.assertIn("status: todo", open(os.path.join(self.repo.root, "docs/tickets/003-share.md")).read(), "the main line was never touched")
 
+    def test_a_ticket_says_who_built_it_and_who_reviews_it(self):
+        self.repo.write("docs/tickets/003-share.md", TICKET.format(status="todo", extra="", title="Share", evidence=""))
+        self.repo.commit("docs: add ticket 003")
+        ticket = lambda: [t for t in dashboard.project_state("pick-a-time", self.repo.root)["tickets"] if t["number"] == "003"][0]
+        self.assertEqual((ticket()["worker"], ticket()["reviewer"]), (None, None), "nobody is named before the work is handed in")
+        self.repo.git("checkout", "-q", "-b", "1morr/t003-share")
+        self.repo.write("docs/tickets/003-share.md", TICKET.format(
+            status="review", extra="worker: Claude Code, Sonnet 5.6\nreviewer: [Codex GPT-6 Luna, Claude Code Opus 5.6]\n", title="Share", evidence=""))
+        self.repo.commit("docs: mark ticket 003 as review")
+        self.repo.git("checkout", "-q", "main")
+        self.assertEqual(ticket()["worker"], "Claude Code, Sonnet 5.6", "read from the branch while the main line still says todo")
+        self.assertEqual(ticket()["reviewer"], "Codex GPT-6 Luna、Claude Code Opus 5.6", "several reviewers are joined into one line")
+        self.repo.git("merge", "-q", "--no-ff", "--no-commit", "1morr/t003-share")
+        self.repo.write("docs/tickets/003-share.md", TICKET.format(
+            status="done", extra="worker: Claude Code, Sonnet 5.6\nreviewer: Codex GPT-6 Luna\n", title="Share", evidence=""))
+        self.repo.commit("merge: ticket 003 share", "-m", "Ticket: 003")
+        self.repo.git("branch", "-q", "-D", "1morr/t003-share")
+        self.assertEqual((ticket()["status"], ticket()["worker"], ticket()["reviewer"]), ("done", "Claude Code, Sonnet 5.6", "Codex GPT-6 Luna"),
+                         "after the merge the names stay with the ticket")
+
     def test_lists_the_other_checkouts_where_work_is_going_on(self):
         self.assertEqual(self.state["worktrees"], [], "the main checkout is not listed")
         side = os.path.join(self.repo.base, "side-002")

@@ -242,6 +242,8 @@
       if (u.length) note.push(h("span", { class: "waits" }, "等 ", u.slice(0, 3).map(function (o, i) { return [i ? "、" : null, link("/p/" + p.key + "/t/" + o.number, "ref", o.number)]; }), more > 0 ? " 和另外 " + more + " 張" : null));
       else if (ready(p, t)) note.push(h("span", { class: "ready" }, "可以開始"));
     }
+    if (t.status === "review" && t.reviewer) note.push(h("span", {}, "審：" + t.reviewer));
+    else if ((t.status === "doing" || t.status === "review") && t.worker) note.push(h("span", {}, "做：" + t.worker));
     if ((t.status === "doing" || t.status === "review") && t.last) note.push(h("span", {}, "最後動靜 " + ago(t.last)));
     if (t.commits.length) note.push(h("span", {}, t.commits.length + " commit" + (shots ? " · 圖 " + shots : "")));
     if (t.afterFact) note.push(h("span", {}, "事後補記"));
@@ -460,6 +462,7 @@
       })) : h("p", { class: "missing" }, "還沒有 commit")),
       commits.length ? row("實際改了什麼", changedFiles(p, commits)) : null,
       row(t.spike ? "答案的依據" : "驗收的證據", t.evidence ? [t.evidence.indexOf("<figure>") !== -1 ? h("p", { class: "more" }, "點圖看原尺寸。") : null, h("div", { class: "md evidence", html: t.evidence })] : h("p", { class: "missing" }, mark("warn", 12), t.status === "done" ? "完成了但沒有留證據" : "做完才會有")),
+      t.worker || t.reviewer ? row("誰做、誰審", h("p", {}, [t.worker ? "做：" + t.worker : null, t.worker && t.reviewer ? "；" : null, t.reviewer ? "審：" + t.reviewer : null])) : null,
       t.reviewed ? row("獨立審查", h("p", {}, t.reviewed === "no" ? [mark("warn", 12), " 沒有經過獨立審查"] : ["核准的版本：", commitOf(p, t.reviewed) ? link("/p/" + p.key + "/c/" + t.reviewed.slice(0, 12), "sha", t.reviewed.slice(0, 7)) : t.reviewed.slice(0, 7)])) : null,
       t.more.map(function (m) { return row(m.name, h("div", { class: "md", html: m.html })); }),
       decisions.length && !t.spike ? row("相關的決定", decisions.map(function (d) { return decisionItem(d); })) : null);
