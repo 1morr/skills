@@ -6,9 +6,10 @@
 #   <skill-dir>     the skill to test, e.g. a worktree's skills/steer
 #   [fixture-repo]  an existing git repo to start from; without it the project is one empty commit
 #
-# The skill is copied to .agents/skills/<skill> (Antigravity, Codex) and to
-# .claude/skills/<skill>-t with its name changed to <skill>-t: in Claude Code a personal
-# skill of the same name shadows the project's copy, so the copy under test needs its own name.
+# The skill is copied to .agents/skills/<skill>-t (Antigravity, Codex) and .claude/skills/<skill>-t
+# (Claude Code) with its name changed to <skill>-t: next to a personal skill of the same name the
+# project's copy is not the one that runs (Claude Code and Codex both take the personal one), so the
+# copy under test needs its own name.
 # Both folders are hidden from git. The project is registered in Orca.
 # STEER_LAB must name a folder outside this repo. Prints: ready <name> <short sha>
 set -e
@@ -28,14 +29,15 @@ else
 fi
 skill="$(basename "$src")"
 mkdir -p "$LAB/$name/.agents/skills" "$LAB/$name/.claude/skills"
-rsync -a --delete --exclude __pycache__ "$src/" "$LAB/$name/.agents/skills/$skill/"
-rsync -a --delete --exclude __pycache__ "$src/" "$LAB/$name/.claude/skills/${skill}-t/"
-python3 - "$LAB/$name/.claude/skills/${skill}-t/SKILL.md" "$skill" <<'PY'
+for home in .agents .claude; do
+  rsync -a --delete --exclude __pycache__ "$src/" "$LAB/$name/$home/skills/${skill}-t/"
+  python3 - "$LAB/$name/$home/skills/${skill}-t/SKILL.md" "$skill" <<'PY'
 import io, sys
 path, skill = sys.argv[1], sys.argv[2]
 text = io.open(path, encoding="utf-8").read()
 io.open(path, "w", encoding="utf-8").write(text.replace("name: %s\n" % skill, "name: %s-t\n" % skill, 1))
 PY
+done
 for hidden in .agents/ .claude/; do
   grep -qx "$hidden" "$LAB/$name/.git/info/exclude" 2>/dev/null || echo "$hidden" >> "$LAB/$name/.git/info/exclude"
 done

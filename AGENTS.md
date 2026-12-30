@@ -12,7 +12,7 @@
 |---|---|
 | `skills/<名稱>/` | 一個自包含的 skill：`SKILL.md`、`agents/openai.yaml`、附屬 md、`assets/`、`scripts/`、`tests/` |
 | `evals/<案例>/` | 便宜、容易退化的行為各一個案例：`prompt.md`、`case.yaml`、`graders/`、`fixture.sh`（`claude plugin eval` 的格式）。只放單一 session、看一次回覆就判得出來的行為 |
-| `evals/<名稱>-scenarios.md` | 一個 skill 要派 session 或來回好幾句的情境：起點、使用者說的話、要看到什麼。用 neon 實跑 |
+| `evals/<名稱>-scenarios.md` | 一個 skill 要派 session 或來回好幾句的情境：起點、使用者說的話、要看到什麼。照〈驗證〉實跑 |
 | `tests/test_format.py` | 檢查每個 skill 合不合〈格式〉 |
 | `evals/lab/` | 跑上面那些情境的工具：造測試項目、開 session、扮使用者說話、讀 agent 留下的紀錄、收拾；`fixtures/` 是造起點材料的腳本。用法在各檔開頭 |
 
@@ -32,7 +32,7 @@
 
 ## 新增一個 skill
 
-1. 不載入 skill，讓 neon 跑任務書的一個情境，記下它自己做錯什麼。只為這些錯寫規則。
+1. 不載入 skill，讓測試模型（見〈驗證〉）跑任務書的一個情境，記下它自己做錯什麼。只為這些錯寫規則。
 2. 做出能跑通一個情境的最小版本。
 3. 一次加一個情境，直到任務書的情境全部通過。
 
@@ -53,22 +53,23 @@
 | 腳本 | `python3 -m unittest discover -s skills/<名稱>/tests` |
 | frontmatter、`agents/openai.yaml`、md 裡的連結，或新增一個 skill | `python3 -m unittest discover -s tests` |
 | 頁面骨架或互動 | 組一份真的頁面，在瀏覽器實際操作每個改過的互動，並在 390 和 1440 寬量水平溢出 |
-| 會改變 agent 行為的文字 | 用 neon 實跑受影響的情境，列在 `evals/<名稱>-scenarios.md` |
+| 會改變 agent 行為的文字 | 實跑受影響的情境，列在 `evals/<名稱>-scenarios.md` |
 | `evals/` 的案例或評分 | `claude plugin eval <外掛目錄> --case <案例> --scaffold --no-publish`，結果要和沒有 skill 的那一組分得開 |
 | 錯字、措辭、排版 | 不用跑 |
 
-`claude plugin eval` 要一個有外掛清單的目錄，這個 repo 沒有：在 repo 外面放一份 `skills/` 和 `evals/` 的副本（連結不行），加上 `.claude-plugin/plugin.json`，對它跑。它跑的是 Claude Code，所以替不了 neon 的實跑。
+`claude plugin eval` 要一個有外掛清單的目錄，這個 repo 沒有：在 repo 外面放一份 `skills/` 和 `evals/` 的副本（連結不行），加上 `.claude-plugin/plugin.json`，對它跑。它只看第一則回覆，裡面的對話也不受 Orca 管理，所以替不了實跑。
 
-用 neon 實跑的做法：
+實跑的做法：
 
-- 被測的 agent、它派出去的 worker 和審查者，以及「換一個 harness 接手」這類情境裡接手的那個 agent，都用 Antigravity 的 neon，思考等級 medium，各自是 Orca 開的 session（`evals/lab/start.sh`）。
-- neon 額度用完，或一條規則在 neon 上有沒有都一樣時，用 Antigravity 裡的 Sonnet 跑（`STEER_LAB_NEON=claude-sonnet-5-5-medium`，名字用 `agy models` 查）：neon 會自己補上的步驟，Sonnet 常常照字面跳過，漏洞看得更清楚。
-- 問題只在別的 harness 出現，或使用者真的在用的是它時，可以用那個 harness 跑：有的錯 neon 不會犯（例如把行內的詞換成自創的說法只在 Claude Code 出現）。這會用使用者的額度，在回報裡說用了哪個模型、跑了幾次。沒跑的 harness 照舊列為未驗證。
-- 被測的 skill 裝在測試項目自己的 skill 目錄（`evals/lab/new.sh`）。Claude Code 裡個人 skill 會蓋過項目裡同名的那一份，所以它另裝一份改了名的（`<名稱>-t`），用 `/<名稱>-t` 叫用；用原名叫到的是全域裝的那一版。
+- **測試模型**是這一輪每個 session 用的 harness 和模型：被測的 agent、它派出去的 worker 和審查者都用它，各自是 Orca 開的 session（`evals/lab/start.sh`）。選使用者實際在用的 harness 裡便宜、照字面執行的模型，思考等級 medium；現在是 Claude Code 的 Sonnet。照字面執行的模型遇到規則的漏洞會直接跳過那一步，漏洞看得見；會自己補上步驟的模型，一條規則有沒有都一樣，測不出它有沒有用。
+- 那個模型的訂閱或額度沒有了，換 `orca agent models` 列得到的另一個便宜的（例如 Codex 的 Luna、Terra），不停下來等。
+- 「換一個 harness 接手」、候選要不同家這類情境，另一邊用第二個 harness。問題只在某個 harness 出現時用那個 harness 跑：有的錯只在一邊出現（例如把行內的詞換成自創的說法只在 Claude Code 出現）。
+- 實跑花的是使用者的額度：回報裡說每個情境用了哪個 harness 和模型、跑了幾次。沒跑的 harness 列為未驗證。
+- 被測的 skill 裝在測試項目自己的 skill 目錄，名字改成 `<名稱>-t`（`evals/lab/new.sh`），用這個名字叫用：項目裡和個人 skill 同名的那一份不會被用到（Claude Code 和 Codex 拿的都是個人的那一份），用原名叫到的是全域裝的那一版。Codex 要在它的 `$` 選單裡選了才算叫用，寫在啟動提示裡的 `$<名稱>` 只是一段字；`start.sh` 會替你選。
 - 先寫下這個情境應該看到什麼，再跑。照劇本模擬的結果另外標明，不算實跑。
 - 使用者由你照情境表裡的話扮（`evals/lab/chat.py`）：回話很短，表裡沒有的問題回「照建議」，只有他知道的事照表答。他聽得懂技術用語。你覺得哪裡不順只當線索：寫成規則之前要有使用者本人說過的話，或一次重現得了的錯。
 - 工具和造材料的腳本在 `evals/lab/`。測試項目、跑出來的回覆、預期和結果的紀錄放在 repo 外面（`$STEER_LAB`）：裡面有本機路徑和使用者說過的話。
-- neon 等自己開的背景命令時，畫面看起來是閒置的。收一個 session 之前先確認它交了回報、該提交的都提交了：只看閒置就關，會把做到一半的工作關掉。
+- agent 等自己開的背景命令時，畫面看起來是閒置的。收一個 session 之前先確認它交了回報、該提交的都提交了：只看閒置就關，會把做到一半的工作關掉。
 - 跑完就收（`evals/lab/clean.sh`）：你為測試開的項目從 Orca 刪除（刪除，不是隱藏），目錄刪掉，session 和它留下的背景行程關掉；測試在 repo 以外留下的東西（家目錄裡的連結、資料夾）也刪掉。這些是你自己造的，不用另外問。刪 repo 以外的目錄時，路徑寫死，或由檢查過的名字組成：一個空的變數會讓 `rm -rf` 刪到別的地方。
 
 完成條件：這次改動涉及的每一列都驗過，回報裡寫了每個情境的預期和結果；沒驗的寫明原因。

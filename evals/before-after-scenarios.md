@@ -1,6 +1,6 @@
 # before-after 的情境
 
-`evals/` 裡的三個案例都用斜線命令叫用。這裡放模型自己載入這個 skill 的那一組提示，照 `AGENTS.md`〈驗證〉用 neon 實跑：改了 `SKILL.md` 的 `description` 就跑。
+`evals/` 裡的三個案例都用斜線命令叫用。這裡放模型自己載入這個 skill 的那一組提示，照 `AGENTS.md`〈驗證〉實跑：改了 `SKILL.md` 的 `description` 就跑。
 
 ## 起點
 
