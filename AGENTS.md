@@ -87,7 +87,7 @@
 
 ## 每個 skill 共同的行為
 
-- 只能手動叫用：模型自己載入的 skill，描述一寫寬就會在不相干的對話裡被觸發。`before-after` 例外，模型可以自己載入：使用者不會記得打它的命令，說「做一頁讓我逐處看」時沒有它，agent 會手寫一頁、自己數改了幾處；它只寫 `.scratch/before-after/`，不派 session。改它的 `description` 之後跑 `evals/before-after-scenarios.md`。`bakeoff` 仍然只能手動叫用，另有一條路：`steer` 的對話裡用戶開口要幾個模型各出一份時，`steer` 讀它的檔照做。
+- 只能手動叫用：模型自己載入的 skill，描述一寫寬就會在不相干的對話裡被觸發。`before-after` 例外，模型可以自己載入：使用者不會記得打它的命令，說「做一頁讓我逐處看」時沒有它，agent 會手寫一頁、自己數改了幾處；它只寫 `.scratch/before-after/`，不派 session。改它的 `description` 之後跑 `evals/before-after-scenarios.md`。`bakeoff` 也可以自己載入：`steer` 的對話裡用戶開口要幾個模型各出一份時要接得上，而 Claude Code 會拒絕模型載入只能手動叫用的 skill，並叫它不要用別的辦法照做；它沒聽到用戶說用哪些模型就不派工，所以誤觸發只多一句話。改它的 `description` 之後跑 `evals/bakeoff-scenarios.md` 的那一組句子。
 - 只問查不到、而且答案會改變成品的事；一則訊息問完，每題附建議，使用者可以只回「照建議」。他叫用時說過的直接照做。等他回覆時，不受影響的部分繼續做。`steer` 從想法到票的那一段例外：使用者要它每次把決定一輪一輪問完。
 - 需要乾淨上下文的工作，交給 Orca 在子 worktree 裡開的新 session。命令照 Orca 自己的 `orchestration` 和 `orca-cli` skill。對話不受 Orca 管理時，說明原因並停下。
 - 派工、代答、收到回報時，在對話裡用一句話說問了什麼、對方答了什麼：Orca 的畫面只顯示「收到一則訊息」。
@@ -98,7 +98,7 @@
 
 每個 skill 都要符合。前三條由 `tests/test_format.py` 檢查，模型可以自己載入的 skill 列在它開頭：
 
-- `SKILL.md` 的 frontmatter：`name` 等於資料夾名、單行的 `description`、`disable-model-invocation: true`。`agents/openai.yaml` 設 `policy.allow_implicit_invocation: false`。`before-after` 這兩項相反：沒有 `disable-model-invocation`、`allow_implicit_invocation: true`，`description` 寫明什麼時候用和不用。
+- `SKILL.md` 的 frontmatter：`name` 等於資料夾名、單行的 `description`、`disable-model-invocation: true`。`agents/openai.yaml` 設 `policy.allow_implicit_invocation: false`。`before-after` 和 `bakeoff` 這兩項相反：沒有 `disable-model-invocation`、`allow_implicit_invocation: true`，`description` 寫明什麼時候用和不用。
 - `SKILL.md` 正文不超過 18,000 UTF-8 bytes。
 - skill 資料夾可以單獨複製帶走：md 裡的路徑相對 skill 自己的位置，全部落在資料夾內。
 - skill 的文字用繁體中文；識別符、指令、log、commit message 用英文。

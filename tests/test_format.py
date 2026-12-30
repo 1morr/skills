@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 SKILLS = Path(os.environ.get("SKILLS_DIR") or Path(__file__).resolve().parent.parent / "skills").resolve()
-MODEL_INVOKED = {"before-after"}  # the model may load these on its own; every other skill is manual-only
+MODEL_INVOKED = {"before-after", "bakeoff"}  # the model may load these on its own; every other skill is manual-only
 MAX_BODY_BYTES = 18000
 FRONT = re.compile(rb"---\r?\n(.*?)\r?\n---\r?\n", re.S)
 INLINE_LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+[\"'(][^)]*)?\)")

@@ -1,6 +1,6 @@
 # skills
 
-`1morr` 的 skills。目前有 `steer`、`before-after` 和 `bakeoff`。`steer` 和 `bakeoff` 只能手動叫用；`before-after` 你說「做一頁讓我逐處看改了哪裡」時 agent 也會自己用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
+`1morr` 的 skills。目前有 `steer`、`before-after` 和 `bakeoff`。`steer` 只能手動叫用；`before-after` 和 `bakeoff` 在你說「做一頁讓我逐處看改了哪裡」「這個我想要幾個模型各出一份給我比」時 agent 也會自己用。寫 skill 的規則在 [`AGENTS.md`](AGENTS.md)；這份只講怎麼裝、怎麼用。
 
 ## 安裝
 
