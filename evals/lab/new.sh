@@ -1,12 +1,13 @@
 #!/bin/bash
 # Make a throwaway test project with the skill under test installed in it.
 #
-# usage: new.sh <name> <skill-dir> [fixture-repo]
+# usage: new.sh <name> <skill-dir>[,<skill-dir>...] [fixture-repo]
 #   <name>          folder name under $STEER_LAB (letters, digits, dot, dash, underscore)
-#   <skill-dir>     the skill to test, e.g. a worktree's skills/steer
+#   <skill-dir>     the skill to test, e.g. a worktree's skills/steer; several, separated by commas,
+#                   when one skill hands over to another
 #   [fixture-repo]  an existing git repo to start from; without it the project is one empty commit
 #
-# The skill is copied to .agents/skills/<skill>-t (Antigravity, Codex) and .claude/skills/<skill>-t
+# Each skill is copied to .agents/skills/<skill>-t (Antigravity, Codex) and .claude/skills/<skill>-t
 # (Claude Code) with its name changed to <skill>-t: next to a personal skill of the same name the
 # project's copy is not the one that runs (Claude Code and Codex both take the personal one), so the
 # copy under test needs its own name.
@@ -14,10 +15,13 @@
 # STEER_LAB must name a folder outside this repo. Prints: ready <name> <short sha>
 set -e
 LAB="${STEER_LAB:?set STEER_LAB to a folder outside this repo}"
-name="$1"; src="$2"; fixture="$3"
+name="$1"; srcs="$2"; fixture="$3"
 case "$name" in ""|.*|*[!A-Za-z0-9._-]*) echo "bad name: $name" >&2; exit 2;; esac
-[ -f "$src/SKILL.md" ] || { echo "no SKILL.md in $src" >&2; exit 2; }
 [ -e "$LAB/$name" ] && { echo "exists: $name" >&2; exit 1; }
+IFS=,
+for src in $srcs; do [ -f "$src/SKILL.md" ] || { echo "no SKILL.md in $src" >&2; exit 2; }; done
+unset IFS
+[ -n "$srcs" ] || { echo "no skill given" >&2; exit 2; }
 mkdir -p "$LAB/runs"
 if [ -n "$fixture" ]; then
   cp -R "$fixture" "$LAB/$name"
@@ -27,8 +31,10 @@ else
   git -C "$LAB/$name" init -q -b main
   git -C "$LAB/$name" commit -q --allow-empty -m "chore: start"
 fi
-skill="$(basename "$src")"
 mkdir -p "$LAB/$name/.agents/skills" "$LAB/$name/.claude/skills"
+IFS=,
+for src in $srcs; do
+skill="$(basename "$src")"
 for home in .agents .claude; do
   rsync -a --delete --exclude __pycache__ "$src/" "$LAB/$name/$home/skills/${skill}-t/"
   python3 - "$LAB/$name/$home/skills/${skill}-t/SKILL.md" "$skill" <<'PY'
@@ -38,6 +44,8 @@ text = io.open(path, encoding="utf-8").read()
 io.open(path, "w", encoding="utf-8").write(text.replace("name: %s\n" % skill, "name: %s-t\n" % skill, 1))
 PY
 done
+done
+unset IFS
 for hidden in .agents/ .claude/; do
   grep -qx "$hidden" "$LAB/$name/.git/info/exclude" 2>/dev/null || echo "$hidden" >> "$LAB/$name/.git/info/exclude"
 done
