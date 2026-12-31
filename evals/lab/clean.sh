@@ -4,7 +4,8 @@
 #
 # usage: clean.sh <name> [<name> ...]
 # Set STEER_LAB_WORKSPACES to the folder where Orca keeps child worktrees to also remove the
-# empty <name> folder it leaves there. Run outputs under $STEER_LAB/runs are kept.
+# <name> folder it leaves there, with the child worktrees of this project still in it (a run
+# closed half way leaves them). Run outputs under $STEER_LAB/runs are kept.
 # Prints one line per project: cleaned <name> setups=<n>
 set -e
 LAB="${STEER_LAB:?set STEER_LAB to a folder outside this repo}"
@@ -17,7 +18,9 @@ for name in "$@"; do
     [ -n "$handle" ] && orca terminal close --terminal "$handle" --json >/dev/null 2>&1 || true
   done
   # the terminals of a child worktree outlive its folder, so close them while Orca still knows it
-  git -C "$dir" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while read -r tree; do
+  trees="$(git -C "$dir" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')"
+  printf '%s\n' "$trees" | while read -r tree; do
+    [ -n "$tree" ] || continue
     orca terminal close --worktree "path:$tree" --all --json >/dev/null 2>&1 || true
   done
   count=0
@@ -42,6 +45,21 @@ print(' '.join(sorted(found)))" "$name" "$dir"); do
   if [ -d "$dir/.git" ]; then rm -rf "$dir"; fi
   logs="$HOME/.claude/projects/$(printf '%s' "$dir" | tr '/.' '--')"
   case "$logs" in *-"$name") [ -d "$logs" ] && rm -rf "$logs" ;; esac
-  if [ -n "$STEER_LAB_WORKSPACES" ]; then rmdir "$STEER_LAB_WORKSPACES/$name" 2>/dev/null || true; fi
+  if [ -n "$STEER_LAB_WORKSPACES" ]; then
+    # a run closed half way leaves the child worktrees its workers were in
+    printf '%s\n' "$trees" | while read -r tree; do
+      case "$tree" in "$STEER_LAB_WORKSPACES/$name"/?*) [ -d "$tree" ] && rm -rf "$tree" ;; esac
+    done
+    rmdir "$STEER_LAB_WORKSPACES/$name" 2>/dev/null || true
+  fi
   echo "cleaned $name setups=$count"
 done
+# the dashboard the test copies started (new.sh gives them port 4787); the user's own on 4777 is left alone
+pid="$(curl -s -m 2 http://127.0.0.1:4787/api/ping 2>/dev/null | python3 -c "
+import json, sys
+try:
+    row = json.load(sys.stdin)
+    print(row['pid'] if row.get('app') == 'steer-dashboard' else '')
+except Exception:
+    print('')" 2>/dev/null || true)"
+if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi

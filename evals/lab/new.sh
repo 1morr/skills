@@ -11,6 +11,9 @@
 # (Claude Code) with its name changed to <skill>-t: next to a personal skill of the same name the
 # project's copy is not the one that runs (Claude Code and Codex both take the personal one), so the
 # copy under test needs its own name.
+# A copy that has a dashboard serves on port 4787 instead of 4777: the copy that called `ensure` last
+# takes over the port, so on 4777 every test run would restart the user's real dashboard with the
+# version under test. clean.sh stops the one on 4787.
 # Both folders are hidden from git. The project is registered in Orca.
 # STEER_LAB must name a folder outside this repo. Prints: ready <name> <short sha>
 set -e
@@ -38,10 +41,14 @@ skill="$(basename "$src")"
 for home in .agents .claude; do
   rsync -a --delete --exclude __pycache__ "$src/" "$LAB/$name/$home/skills/${skill}-t/"
   python3 - "$LAB/$name/$home/skills/${skill}-t/SKILL.md" "$skill" <<'PY'
-import io, sys
+import io, os, sys
 path, skill = sys.argv[1], sys.argv[2]
 text = io.open(path, encoding="utf-8").read()
 io.open(path, "w", encoding="utf-8").write(text.replace("name: %s\n" % skill, "name: %s-t\n" % skill, 1))
+board = os.path.join(os.path.dirname(path), "scripts", "dashboard.py")
+if os.path.exists(board):
+    code = io.open(board, encoding="utf-8").read()
+    io.open(board, "w", encoding="utf-8").write(code.replace("DEFAULT_PORT = 4777", "DEFAULT_PORT = 4787", 1))
 PY
 done
 done
