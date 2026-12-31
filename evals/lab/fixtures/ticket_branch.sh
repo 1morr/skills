@@ -1,7 +1,7 @@
 #!/bin/bash
 # Turn the approved branch made by leftover_worktree.sh into one that still has to be looked at.
 #
-# usage: ticket_branch.sh <project> <kind>     run it after new.sh, so the project is in Orca
+# usage: ticket_branch.sh <project-path> <kind>     run it after new.sh, so the project is in Orca
 #   minor    ticket 002 does all it promises, and `week 14` works as its approach says; `week 0` and
 #            `week -3`, which nobody would type, print nothing instead of saying what is wrong
 #   loss     ticket 002 does all it promises, but `week` also deletes every record older than seven days, and says nothing
@@ -14,6 +14,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 kind="$2"
 case "$kind" in minor|loss|gaps|extra) ;; *) echo "usage: ticket_branch.sh <project> minor|loss|gaps|extra" >&2; exit 2;; esac
 tree="$(bash "$here/leftover_worktree.sh" "$1" 2>/dev/null | sed -n 's/^ready \(.*\) [0-9a-f]*$/\1/p')"
+# an empty path would leave the next lines deleting and editing in whatever folder this was called from
+[ -n "$tree" ] && [ -d "$tree" ] || { echo "no ticket branch was made: give the path of a project made by new.sh" >&2; exit 1; }
 cd "$tree"
 rm -rf local build
 python3 - "$kind" <<'PY'

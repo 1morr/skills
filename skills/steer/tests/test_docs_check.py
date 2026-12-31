@@ -223,6 +223,15 @@ class FormatTests(Base):
                          (1, "The bar flickers", "open", "you", "002", None))
         self.assertEqual(first["text"], "> it flickers when I drag the window")
 
+    def test_closed_issues_moved_to_their_own_file_are_still_known(self):
+        self.repo.write("docs/ISSUES.md", "# Issues\n\n" + issue(3, who="agent"))
+        self.repo.write("docs/ISSUES-closed.md", "# Closed issues\n\n" + issue(1, "closed", "agent") + "\n" + issue(2, "closed", "agent"))
+        project = docs_check.Project(self.repo.root)
+        self.assertEqual([(i["number"], i["status"]) for i in project.issues], [(3, "open"), (1, "closed"), (2, "closed")])
+        self.assertEqual(self.repo.codes(), [])
+        self.repo.write("docs/ISSUES-closed.md", "# Closed issues\n\n" + issue(3, "closed", "agent") + "\n" + issue(4, who="agent"))
+        self.assertEqual(sorted(self.repo.codes()), ["issue-archive", "issue-duplicate"], "the same number in both files, and one that is not closed")
+
     def test_unreadable_issues_are_errors_with_their_line(self):
         self.repo.write("docs/ISSUES.md", "# Issues\n\n## No number\n\n" + issue(1, status="done") + "\n" + issue(1, who="qa"))
         project = docs_check.Project(self.repo.root)

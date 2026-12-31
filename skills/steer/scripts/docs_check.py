@@ -28,7 +28,7 @@ ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時�
 
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
   docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try、## Paused 可有可無）
-  docs/ISSUES.md               標題：## <n>: <問題>；下面的欄位：- status:（open、fixed、closed）、- from:（you、agent）、- ticket:；
+  docs/ISSUES.md、docs/ISSUES-closed.md（結案的搬到後面這個，寫法一樣）  標題：## <n>: <問題>；下面的欄位：- status:（open、fixed、closed）、- from:（you、agent）、- ticket:；
                                > 開頭的是原話。沒有這個檔是 warn
   docs/WORKFLOW.md             只看有沒有這個檔，沒有是 warn
   docs/ROADMAP.md              標題：## Phase <n>: <名稱>
@@ -718,18 +718,29 @@ class Project(object):
 
         "fix" is the main-line commit that fixed it: the one with `Issue: <n>`, else the merge of its ticket.
         """
+        seen = set()
         path = "docs/ISSUES.md"
         text = self._read(path)
         if text is None:
             if self.status is not None:
                 self._add("warn", path, "file not found; known problems have no place to be listed", "issues-missing")
             return
+        self._read_issues(path, text, seen)
+        closed = self._read("docs/ISSUES-closed.md")  # where closed ones are moved, so the list people read stays short
+        if closed is not None:
+            before = len(self.issues)
+            self._read_issues("docs/ISSUES-closed.md", closed, seen)
+            for issue in self.issues[before:]:
+                if issue["status"] in ("open", "fixed"):
+                    self._add("warn", "docs/ISSUES-closed.md", "issue %d is %s: only closed ones belong in this file" % (issue["number"], issue["status"]),
+                              "issue-archive")
+
+    def _read_issues(self, path, text, seen):
         doc = Doc(path, text)
         rows, line = text.splitlines(), 0
         done = dict((t.number, t.meta.get("status") == "done") for t in self.tickets)
         fixes = self.history.issue_fixes() if self.history.ok else {}
         merges = self.history.ticket_merges() if self.history.ok else {}
-        seen = set()
         for heading, body in doc.sections:
             line = next(i + 1 for i in range(line, len(rows)) if rows[i].startswith("## ") and rows[i][3:].strip() == heading)
             match = ISSUE_HEADING.match(heading)
