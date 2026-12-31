@@ -128,6 +128,13 @@ class Repo(object):
         self.git("checkout", "-q", "main")
         return {"first": first, "work": work, "merge": merge, "direct": direct, "branch": branch}
 
+    def push_elsewhere(self):
+        """Give the project a remote (a bare repo beside it) and push the main line there."""
+        bare = os.path.join(self.base, "elsewhere.git")
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
+        self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "origin", "main")
+
     def close(self):
         shutil.rmtree(self.base, ignore_errors=True)
 
@@ -319,6 +326,17 @@ class StateTests(unittest.TestCase):
             self.repo.git("worktree", "add", "-q", os.path.join(self.repo.base, name), *args)
         state = dashboard.project_state("pick-a-time", self.repo.root)
         self.assertEqual(dict((w["ticket"], w["merged"]) for w in state["worktrees"]), {"001": True, "003": False})
+
+    def test_says_whether_the_project_exists_off_this_machine(self):
+        every = int(self.repo.git("rev-list", "--count", "HEAD"))
+        self.assertEqual(self.state["backup"], {"remote": False, "unpushed": every})
+        before = dashboard.fingerprint(self.repo.root)
+        self.repo.push_elsewhere()
+        self.assertNotEqual(dashboard.fingerprint(self.repo.root), before, "the page must notice the new remote")
+        self.assertEqual(dashboard.off_machine(self.repo.root), {"remote": True, "unpushed": 0})
+        self.repo.write("later.py", "1\n")
+        self.repo.commit("add something later")
+        self.assertEqual(dashboard.project_state("pick-a-time", self.repo.root)["backup"], {"remote": True, "unpushed": 1})
 
     def test_known_problems_say_who_found_them_and_when_they_were_fixed(self):
         first, second = self.state["issues"]
@@ -654,6 +672,19 @@ class EnsureTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, self.said)
         self.assertIn("side-002 (002 Sign in", lines[0])
         self.assertIn("1 uncommitted file; last review: Round 1 sent back: saving loses data)", lines[0])
+
+    def test_ensure_says_when_the_only_copy_is_on_this_machine(self):
+        self.ensure("first", self.repo.root)
+        lines = [line for line in self.said.splitlines() if line.startswith("not pushed: ")]
+        self.assertEqual(len(lines), 1, self.said)
+        self.assertIn("pick-a-time (no remote: this machine holds the only copy)", lines[0])
+        self.repo.push_elsewhere()
+        self.ensure("first", self.repo.root)
+        self.assertNotIn("not pushed: ", self.said)
+        self.repo.write("later.py", "1\n")
+        self.repo.commit("add something later")
+        self.ensure("first", self.repo.root)
+        self.assertIn("pick-a-time (1 commit is on no remote)", self.said)
 
     def test_projects_opened_at_the_same_moment_all_show_up(self):
         repos = []

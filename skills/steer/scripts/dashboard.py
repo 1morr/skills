@@ -24,7 +24,10 @@ XDG_STATE_HOME 就在它底下），伺服器重新啟動後還在。
 輸出：`ensure` 印一行網址（失敗時印原因，結束碼 1），接着這些 repo 每有一個已經合併、還沒清掉的
 worktree 就印一行 `left over: <路徑> (merged; clear it: <命令>)`，裡面還有程序時改印是哪些程序；每有一條
 還沒合併的票的分支或有東西的 worktree 就印一行
-`in progress: <路徑> (<票號 票名, 狀態>; last commit <多久前>; <幾個沒提交的檔>; last review: <最後一行審查>)`。`state` 印 JSON。
+`in progress: <路徑> (<票號 票名, 狀態>; last commit <多久前>; <幾個沒提交的檔>; last review: <最後一行審查>)`；
+repo 沒有遠端，或目前的分支有 commit 不在任何遠端上，就印一行
+`not pushed: <路徑> (no remote: this machine holds the only copy)` 或 `not pushed: <路徑> (<N> commits are on no remote)`。
+`state` 印 JSON。
 頁面另外顯示這台機器的磁碟、記憶體，和 heavy.py 那條隊伍裡誰在跑、誰在等（/api/machine）。
 頁面本身是 ../assets/dashboard.{html,css,js}。
 讀 git 時不上鎖，所以不會改變任何 worktree 的狀態。
@@ -341,6 +344,20 @@ def branches(root):
     return rows
 
 
+def off_machine(root):
+    """Whether the project also exists somewhere else: {remote, unpushed}.
+
+    unpushed counts the commits of the checked-out branch that no remote-tracking branch has, as of the last
+    push or fetch; without a remote that is every commit.
+    """
+    remote = bool((git(root, "remote") or "").strip())
+    count = git(root, "rev-list", "--count", "HEAD", "--not", "--remotes") if remote else git(root, "rev-list", "--count", "HEAD")
+    try:
+        return {"remote": remote, "unpushed": int((count or "").strip())}
+    except ValueError:
+        return {"remote": remote, "unpushed": 0}
+
+
 def worktrees(root):
     """Other checkouts of this repo, where work is going on: [{path, branch, sha, time, ticket, dirty, merged}].
 
@@ -511,6 +528,7 @@ def project_state(key, root):
                      for f in project.findings],
         "unread": [{"path": d.path, "text": d.text} for d in project.unread],
         "commits": log, "direct": sorted(direct), "branches": open_branches, "worktrees": checked_out,
+        "backup": off_machine(root),
     }
 
 
@@ -666,6 +684,10 @@ def fingerprint(root):
     digest = hashlib.sha1()
     digest.update((git(root, "for-each-ref", "--format=%(objectname) %(refname)") or "").encode("utf-8"))
     digest.update((git(root, "rev-parse", "HEAD") or "").encode("utf-8"))
+    try:  # adding or removing a remote moves no ref
+        digest.update(str(os.stat(os.path.join(root, ".git", "config")).st_mtime_ns).encode("utf-8"))
+    except OSError:
+        pass
     for folder, _dirs, names in os.walk(os.path.join(root, "docs")):
         if "/evidence" in folder.replace(os.sep, "/"):
             continue
@@ -937,6 +959,17 @@ def print_unfinished(repos):
             print("in progress: %s (%s)" % (row["path"] or "branch " + row["branch"], "; ".join(facts)))
 
 
+def print_unpushed(repos):
+    """Say which repos live on this machine only: the docs in them are the project's whole memory."""
+    for repo in repos:
+        state = off_machine(repo)
+        if not state["remote"]:
+            print("not pushed: %s (no remote: this machine holds the only copy)" % repo)
+        elif state["unpushed"]:
+            print("not pushed: %s (%d commit%s on no remote)" % (
+                repo, state["unpushed"], " is" if state["unpushed"] == 1 else "s are"))
+
+
 def ticket_on(repo, row):
     """The ticket file as its own branch has it: the checkout's copy when there is one, else what was committed."""
     if not row["ticket"]:
@@ -993,6 +1026,7 @@ def cmd_ensure(port, repos):
         print(url)
         print_lan(port)
         print_unfinished(asked)
+        print_unpushed(asked)
         return 0
     if port_busy(port):
         print("port %d is taken by another program; set STEER_DASHBOARD_PORT or pass --port" % port)
@@ -1007,6 +1041,7 @@ def cmd_ensure(port, repos):
             print(url)
             print_lan(port)
             print_unfinished(asked)
+            print_unpushed(asked)
             return 0
         time.sleep(0.2)
     print("the dashboard did not start; see %s" % log_path)

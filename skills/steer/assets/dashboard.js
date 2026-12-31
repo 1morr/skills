@@ -340,6 +340,12 @@
   // ---------- home: pick one project; everything else is shown one project at a time
   function lastOf(p) { return p.commits && p.commits[0] ? p.commits[0].time : 0; }
   function unfixed(p) { return (p.issues || []).filter(function (i) { return i.status === "open"; }).length; }
+  // Whether the project exists anywhere but on this machine: its docs are its whole memory.
+  function backupWord(p) { var b = p.backup; return !b ? "" : !b.remote ? "沒有遠端，只有這台機器有一份" : b.unpushed ? b.unpushed + " 個 commit 還沒推上去" : ""; }
+  function backupNote(p) {
+    var word = backupWord(p);
+    return word ? h("p", { class: "guess backup", "data-at": "備份" }, p.backup.remote ? null : mark("warn", 12), word + (p.backup.remote ? "。這一頁只能看：要推上去，在這個項目的對話裡說。" : "。這一頁只能看：要在別處放一份，在這個項目的對話裡說。")) : null;
+  }
   function homeList(list) {
     var weight = function (p) { return p.broken ? 2 : p.waiting.length || pendingDecisions(p).length ? 0 : 1; };
     var sorted = list.slice().sort(function (x, y) { return weight(x) - weight(y) || lastOf(y) - lastOf(x); });
@@ -350,7 +356,7 @@
         var done = live.filter(function (t) { return t.status === "done"; }).length, changed = S.changes.filter(function (c) { return c.p === p.key; }).length;
         return h("li", {}, h("a", { href: "#/p/" + p.key, class: "proj" + (n ? " need" : "") }, h("span", { class: "proj-name" }, pname(p)),
           h("span", { class: "proj-state" }, n ? [mark("need", 12), "等你決定 " + n + " 件"] : "沒有事在等你", r ? h("span", { class: "proj-ratify" }, r + " 個決定等你追認") : null),
-          h("span", { class: "proj-meta" }, "完成 " + done + " / " + live.length + " 張票" + (unfixed(p) ? " · " + unfixed(p) + " 個問題未修" : "") + (lastOf(p) ? " · 最後變動 " + ago(lastOf(p)) : ""), changed ? h("span", { class: "fresh" }, mark("new", 10), "變了 " + changed + " 處") : null)));
+          h("span", { class: "proj-meta" }, "完成 " + done + " / " + live.length + " 張票" + (unfixed(p) ? " · " + unfixed(p) + " 個問題未修" : "") + (lastOf(p) ? " · 最後變動 " + ago(lastOf(p)) : "") + (backupWord(p) ? " · " + backupWord(p) : ""), changed ? h("span", { class: "fresh" }, mark("new", 10), "變了 " + changed + " 處") : null)));
       })));
   }
   function switcher(current) {
@@ -1023,7 +1029,7 @@
     else if (r.view === "workflow") body = workflowPage(r.p);
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
-    else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), issueRows(r.p), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p), machineBox(false),
+    else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), issueRows(r.p), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p), backupNote(r.p), machineBox(false),
       r.p.paused.length ? h("table", { class: "board plain", "data-at": "暫停中" }, h("caption", {}, "暫停中的事"), h("tbody", {}, r.p.paused.map(function (u) { return h("tr", {}, h("td", { html: u })); }))) : null,
       r.p.unverified.length ? h("table", { class: "board plain", "data-at": "還沒驗證" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
     return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
