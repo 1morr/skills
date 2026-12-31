@@ -397,7 +397,7 @@ def project_state(key, root):
     status = project.status
     readme = docs_check.Doc("README.md", read(root, "README.md") or "")
     waiting = docs_check.waiting_items(status) if status else []
-    waiting_refs = set(item["ref"] for item in waiting if item["ref"])
+    waiting_refs = set(ref for item in waiting for ref in item["refs"])
     log = commit_log(root)
     by_sha = dict((c["sha"], c) for c in log)
     open_branches = branches(root)
@@ -505,14 +505,14 @@ def project_state(key, root):
         "key": key, "name": readme.title or os.path.basename(root), "path": root,
         "intro": render(readme.intro(), linker(key, root, "")), "head": (git(root, "rev-parse", "HEAD") or "").strip(),
         "next": render(plain, doc_link), "say": docs_check.say_line(nxt),
-        "waiting": [{"ref": w["ref"], "html": inline(w["text"].replace("\n", " "), doc_link)} for w in waiting],
+        "waiting": [{"refs": w["refs"], "issues": w["issues"], "html": inline(w["text"].replace("\n", " "), doc_link)} for w in waiting],
         "paused": [inline(x.replace("\n", " "), doc_link) for x in docs_check.bullet_items(status.section("Paused") if status else "")],
         "unverified": [inline(x.replace("\n", " "), doc_link) for x in
                        docs_check.bullet_items(status.section("Unverified") if status else "")],
         "phases": [dict(ph, html=render(ph["text"], doc_link)) for ph in project.phases], "tickets": tickets, "decisions": decisions, "retros": retros,
         "issues": issues if read(root, "docs/ISSUES.md") is not None else None,
         "changelog": render(body_of(docs_check.Doc("", read(root, "CHANGELOG.md") or "")), linker(key, root, "")),
-        "try": [{"ref": t["ref"], "html": inline(t["text"].replace("\n", " "), doc_link)} for t in trying],
+        "try": [{"refs": t["refs"], "issues": t["issues"], "html": inline(t["text"].replace("\n", " "), doc_link)} for t in trying],
         "product": None if product is None else render(
             re.sub(r"<!--.*?-->", "", body_of(docs_check.Doc("", product)), flags=re.S), linker(key, root, "")),
         "glossary": None if glossary is None else render(body_of(docs_check.Doc("", glossary)), linker(key, root, "")),

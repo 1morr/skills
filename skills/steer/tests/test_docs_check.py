@@ -232,6 +232,27 @@ class FormatTests(Base):
         self.repo.write("docs/ISSUES-closed.md", "# Closed issues\n\n" + issue(3, "closed", "agent") + "\n" + issue(4, who="agent"))
         self.assertEqual(sorted(self.repo.codes()), ["issue-archive", "issue-duplicate"], "the same number in both files, and one that is not closed")
 
+    def test_one_try_item_can_name_several_tickets_and_issues(self):
+        status = STATUS + "\n## Try\n- [002][問題 98][issue 7] Open it on the phone.\n- [問題 5] Press twice.\n- Just look.\n"
+        rows = docs_check.waiting_items(docs_check.Doc("docs/STATUS.md", status), "Try")
+        self.assertEqual([(r["ref"], r["refs"], r["issues"], r["text"]) for r in rows],
+                         [("002", ["002"], [98, 7], "Open it on the phone."), (None, [], [5], "Press twice."), (None, [], [], "Just look.")])
+
+    def test_fixed_issues_nobody_can_try_are_told_in_one_line(self):
+        self.repo.write("docs/tickets/001-pick-a-time.md", ticket())
+        old = issue(4, "fixed", "agent") + "\n試法：按兩次。\n"
+        self.repo.write("docs/ISSUES.md", "# Issues\n\n" + "\n".join(
+            [issue(1, "fixed", "agent"), issue(2, "fixed", "agent"), issue(3, "fixed", "agent", "001"), old, issue(5, "closed", "agent"), issue(6, who="agent")]))
+        self.repo.write("docs/STATUS.md", STATUS + "\n## Try\n- [001][問題 2] Pick a time.\n")
+        told = [f.message for f in docs_check.Project(self.repo.root).findings if f.code == "issue-untried"]
+        self.assertEqual(len(told), 1)
+        self.assertTrue(told[0].endswith(": 1"), "2 and 3 are covered by the item, 4 keeps its old wording: " + told[0])
+
+    def test_try_item_naming_an_unknown_or_closed_issue_warns(self):
+        self.repo.write("docs/ISSUES.md", "# Issues\n\n" + issue(5, "closed", "agent"))
+        self.repo.write("docs/STATUS.md", STATUS + "\n## Try\n- [問題 5][問題 9] Press twice.\n")
+        self.assertEqual(self.repo.codes(), ["ref", "try-closed"])
+
     def test_unreadable_issues_are_errors_with_their_line(self):
         self.repo.write("docs/ISSUES.md", "# Issues\n\n## No number\n\n" + issue(1, status="done") + "\n" + issue(1, who="qa"))
         project = docs_check.Project(self.repo.root)
@@ -295,6 +316,8 @@ class HistoryTests(Base):
         self.finish_ticket()
         repo = self.repo
         repo.write("docs/ISSUES.md", "# Issues\n\n" + issue(1, "fixed", ticket="001") + "\n" + issue(2, "fixed", "agent"))
+        self.assertEqual(repo.codes(), ["issue-unproven", "issue-untried"])
+        repo.write("docs/STATUS.md", STATUS + "\n## Try\n- [001][問題 2] Pick a time.\n")
         self.assertEqual(repo.codes(), ["issue-unproven"])
         repo.write("app.py", "print('hello')\n")
         fix = repo.commit("fix: stop the flicker", "-m", "Evidence: python3 app.py -> hello\nReviewed: no\nIssue: 2")

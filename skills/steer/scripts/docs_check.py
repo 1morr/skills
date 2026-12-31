@@ -27,7 +27,8 @@ ROOT 裡有另一份 docs_check.py、內容和正在跑的這一份不一樣時�
 或者它在最新一個 `Reconciled: <sha>` 指到的 commit 之前（含那一個）。
 
 讀哪些固定的部分（這些檔的其餘內容都是自由的文字）：
-  docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try、## Paused 可有可無）
+  docs/STATUS.md               標題：## Next、## Waiting on you、## Unverified（## Try、## Paused 可有可無）；
+                               ## Waiting on you 和 ## Try 的項目開頭可以放幾個編號：[029][問題 98]（英文寫 [issue 98]）
   docs/ISSUES.md、docs/ISSUES-closed.md（結案的搬到後面這個，寫法一樣）  標題：## <n>: <問題>；下面的欄位：- status:（open、fixed、closed）、- from:（you、agent）、- ticket:；
                                > 開頭的是原話。沒有這個檔是 warn
   docs/WORKFLOW.md             只看有沒有這個檔，沒有是 warn
@@ -63,7 +64,8 @@ APPROVED = re.compile(r"核准|approved", re.I)
 ISSUE_HEADING = re.compile(r"^#?(\d+)\s*[:：]\s*(.+)$")
 ISSUE_FIELD = re.compile(r"^[-*]\s+(status|from|ticket)\s*[:：]\s*(.*)$")
 SHA = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])")
-REF = re.compile(r"^\[(\d{3,4})\]")
+REFS = re.compile(r"^(?:\[(?:\d{3,4}|(?:問題|issue)\s*#?\d+)\]\s*)+", re.I)  # what a STATUS item is about: [029][問題 98]
+ISSUE_REF = re.compile(r"\[(?:問題|issue)\s*#?(\d+)\]", re.I)
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$")
 # Read anywhere in the message: git itself only sees trailers in the last paragraph, and a tool that adds its own there hides them.
 TRAILER = re.compile(r"^(Ticket|Evidence|Issue|Reviewed|Reconciled):\s*(\S.*)$", re.I | re.M)
@@ -820,10 +822,29 @@ class Project(object):
                 self._add("warn", doc.path, "sent back %d times and no retro looks at it; offer one, or write retro: no when the owner declines" % times,
                           "retro-due", doc=doc)
         if self.status is not None:
-            for item in waiting_items(self.status):
-                if item["ref"] and item["ref"] not in tickets and item["ref"] not in decisions:
-                    self._add("warn", self.status.path, "[%s] is neither a ticket nor a decision" % item["ref"],
-                              "ref", doc=self.status)
+            for item in waiting_items(self.status) + waiting_items(self.status, "Try"):
+                for ref in item["refs"]:
+                    if ref not in tickets and ref not in decisions:
+                        self._add("warn", self.status.path, "[%s] is neither a ticket nor a decision" % ref, "ref", doc=self.status)
+            self._check_try()
+
+    def _check_try(self):
+        """"## Try" is the one place that says how to try things, so a fixed issue without an item there never gets closed."""
+        trying = waiting_items(self.status, "Try")
+        known = dict((issue["number"], issue["status"]) for issue in self.issues)
+        for number in [number for item in trying for number in item["issues"]]:
+            if number not in known:
+                self._add("warn", self.status.path, "issue %d in ## Try does not exist" % number, "ref", doc=self.status)
+            elif known[number] == "closed":
+                self._add("warn", self.status.path, "issue %d is closed but still in ## Try" % number, "try-closed", doc=self.status)
+        named = set(number for item in trying for number in item["issues"])
+        tickets = set(ref for item in trying for ref in item["refs"])
+        # 試法 inside the issue is how it was written before ## Try became the one place.
+        lost = [issue["number"] for issue in self.issues if issue["status"] == "fixed" and issue["number"] not in named
+                and issue["ticket"] not in tickets and not re.search(r"^試法\s*[:：]", issue["text"], re.M)]
+        if lost:
+            self._add("warn", "docs/ISSUES.md", "%d fixed issue%s with nothing in ## Try: %s" % (
+                len(lost), "" if len(lost) == 1 else "s", " ".join(str(number) for number in lost)), "issue-untried")
 
     def pending_ratification(self):
         return [doc for doc in self.decisions
@@ -860,12 +881,18 @@ def bullet_items(text):
 
 
 def waiting_items(status_doc, section="Waiting on you"):
-    """Bullets under ## Waiting on you (or another section): [{"ref": "004" or None, "text": ...}]."""
+    """Bullets under ## Waiting on you (or another section): [{"ref", "refs", "issues", "text"}].
+
+    "refs" are the ticket and decision numbers an item opens with, "ref" the first of them or None, "issues" the
+    issue numbers: "[029][問題 98] Open it" gives "029", ["029"], [98] and "Open it".
+    """
     out = []
     for item in bullet_items(status_doc.section(section)):
-        match = REF.match(item)
-        out.append({"ref": match.group(1) if match else None,
-                    "text": item[match.end():].strip() if match else item})
+        match = REFS.match(item)
+        head = match.group(0) if match else ""
+        refs = re.findall(r"\[(\d{3,4})\]", head)
+        out.append({"ref": refs[0] if refs else None, "refs": refs,
+                    "issues": [int(number) for number in ISSUE_REF.findall(head)], "text": item[len(head):].strip()})
     return out
 
 

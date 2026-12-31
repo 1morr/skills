@@ -266,7 +266,7 @@ a.proj:hover { background: var(--wash); } a.proj:hover .proj-name { text-decorat
 .proj-meta { color: var(--soft); font-size: var(--small); font-variant-numeric: tabular-nums; } .proj-meta .fresh { margin-left: 1em; }
 
 /* what happens next, with the sentence to say as one line */
-.need-board .c-mark { width: 2em; } .need-board .c-no { width: 3.6em; }
+.need-board .c-mark { width: 2em; } .need-board .c-no { width: 4.8em; white-space: nowrap; }
 .next-box h2 { font-size: 16px; font-weight: 800; padding-bottom: 8px; border-bottom: 2px solid var(--ink); margin-bottom: 10px; }
 .next-box .md { max-width: 70ch; }
 .say { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -317,7 +317,7 @@ td.fold { padding: 0 0 0 4px; }
 }
 
 /* what can be tried now: plain, because it never holds work up */
-.try-board { margin-top: 22px; } .try-board .c-no { width: 3.6em; } .try-board .c-text { max-width: 70ch; }
+.try-board { margin-top: 22px; } .try-board .c-no { width: 4.8em; white-space: nowrap; } .try-board .c-text { max-width: 70ch; }
 .view-workflow .detail { max-width: none; } .view-workflow .md { max-width: 80ch; }
 
 /* a line that says what to do about it: this page is read-only, answers go to the conversation */

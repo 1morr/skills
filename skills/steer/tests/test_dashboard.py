@@ -173,7 +173,7 @@ class StateTests(unittest.TestCase):
         self.assertEqual(state["name"], "Pick a time")
         self.assertIn("never agree", state["intro"])
         self.assertEqual(state["say"], "do ticket 002")
-        self.assertEqual([w["ref"] for w in state["waiting"]], ["002"])
+        self.assertEqual([w["refs"] for w in state["waiting"]], [["002"]])
         self.assertEqual(len(state["unverified"]), 1)
         self.assertEqual(state["paused"], [])
         self.repo.write("docs/STATUS.md", STATUS + "\n## Paused\n- The import stopped at row 40.\n  Run `python3 load.py 40`.\n")
@@ -181,7 +181,11 @@ class StateTests(unittest.TestCase):
         self.assertEqual(len(paused), 1)
         self.assertIn("<code>python3 load.py 40</code>", paused[0])
         self.repo.write("docs/STATUS.md", STATUS)
-        self.assertEqual([(t["ref"], "pick a time" in t["html"]) for t in state["try"]], [("001", True)])
+        self.assertEqual([(t["refs"], "pick a time" in t["html"]) for t in state["try"]], [(["001"], True)])
+        self.repo.write("docs/STATUS.md", STATUS + "- [001][問題 2] Pick two times.\n")
+        both = dashboard.project_state("pick-a-time", self.repo.root)["try"][1]
+        self.assertEqual((both["refs"], both["issues"], both["html"]), (["001"], [2], "Pick two times."))
+        self.repo.write("docs/STATUS.md", STATUS)
         self.assertIsNone(state["workflow"], "no workflow file yet")
         self.repo.write("docs/WORKFLOW.md", "# Workflow\n\n```mermaid\nflowchart LR\n  a[Ticket] --> b[Play it]\n```\n\nPlay every change.\n")
         flow = dashboard.project_state("pick-a-time", self.repo.root)["workflow"]
