@@ -23,8 +23,7 @@ run 做的事，依序：
 
 同時放行幾個：`slots` 設過就照它，否則看環境變數 STEER_HEAVY_SLOTS，再沒有就是 1。
 行程死掉時位子由作業系統收回（檔案鎖），不會留下佔著位子的死紀錄。
-第一個位子是狀態資料夾裡的 `lock`，正在跑的把自己的標籤寫在裡面：和只有一個位子的舊版同一把鎖、同一種寫法，
-項目裡還留著舊版副本的對話照樣排得進來（它們不登記先後，位子一空就搶）。
+每個位子是狀態資料夾裡的一個 `slot-<n>.lock`，正在跑的把自己的標籤寫在裡面。
 
 輸出：status 印三段——`running:` 每個正在跑的一行 `<標籤> | <資料夾> | <跑了多久>`，`waiting:` 照先後一行一個，
 `machine: disk free <N> GB, memory free <N>%`；沒有就寫 `(none)`。--json 印
@@ -113,7 +112,7 @@ def waiting(base):
 
 
 def slot_path(base, index):
-    return os.path.join(base, "lock" if index == 0 else "lock-%d" % index)
+    return os.path.join(base, "slot-%d.lock" % index)
 
 
 def take(base, index):
@@ -131,10 +130,10 @@ def running(base):
     """What holds a slot right now. A slot nobody locks is free, whatever was last written in it."""
     rows = []
     for name in sorted(os.listdir(base)):
-        found = re.match(r"lock(?:-(\d+))?$", name)
+        found = re.match(r"slot-(\d+)\.lock$", name)
         if not found:
             continue
-        handle = take(base, int(found.group(1) or 0))
+        handle = take(base, int(found.group(1)))
         if handle is not None:
             handle.close()
             continue

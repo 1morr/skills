@@ -161,25 +161,12 @@ class HeavyTests(unittest.TestCase):
         self.assertEqual(self.status()["waiting"], [], "it left the line")
         first.terminate()
 
-    def test_shares_its_lock_with_the_older_copy_that_has_one_place(self):
-        """The older script locks <state>/lock and writes {"label", "since", "pid"} into it."""
-        import fcntl
-        folder = self.env["STEER_HEAVY_DIR"]
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "lock"), "a+", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            lock.truncate(0)
-            json.dump({"label": "old copy at work", "since": time.time(), "pid": os.getpid()}, lock)
-            lock.flush()
-            self.assertEqual([row["label"] for row in self.status()["running"]], ["old copy at work"])
-            newer = self.start("new copy", self.note("ran"))
-            self.until(lambda: len(self.status()["waiting"]) == 1, "the new copy standing in line behind the old one")
-            self.assertEqual(self.lines(), [])
-        self.assertEqual(newer.wait(), 0)
-        self.assertEqual(self.lines(), ["ran"])
-        self.heavy("run", "holder", "--", "true")
-        with open(os.path.join(folder, "lock"), encoding="utf-8") as lock:
-            self.assertEqual(json.load(lock)["label"], "holder", "what the old copy reads to say who it waits for")
+    def test_whoever_holds_a_place_signs_it_for_the_others_to_read(self):
+        first = self.start("signed job", "sleep 5")
+        self.until(lambda: len(self.status()["running"]) == 1, "the job starting")
+        with open(os.path.join(self.env["STEER_HEAVY_DIR"], "slot-0.lock"), encoding="utf-8") as lock:
+            self.assertEqual(json.load(lock)["label"], "signed job")
+        first.terminate()
 
     def test_anything_else_prints_the_usage(self):
         for args in ([], ["run", "label"], ["run", "label", "true"], ["run", "label", "--wait", "soon", "--", "true"], ["slots", "0"], ["status", "--loud"]):
