@@ -505,6 +505,33 @@ class ServerTests(unittest.TestCase):
         again = json.loads(self.get("/api/state")[1].decode("utf-8"))["projects"][0]["worktrees"]
         self.assertEqual([w["dirty"] for w in again], [1])
 
+    def test_machine_tells_what_is_left_and_who_is_in_line(self):
+        line = tempfile.mkdtemp(prefix="dashboard-heavy-")
+        self.addCleanup(shutil.rmtree, line, True)
+        os.environ["STEER_HEAVY_DIR"] = line
+        self.addCleanup(os.environ.pop, "STEER_HEAVY_DIR", None)
+        dashboard.State.machine = (0.0, None)
+        status, body, _ = self.get("/api/machine")
+        seen = json.loads(body.decode("utf-8"))
+        self.assertEqual((status, sorted(seen)), (200, ["machine", "running", "slots", "waiting"]))
+        self.assertEqual((seen["running"], seen["waiting"], seen["slots"]), ([], [], 1))
+        self.assertGreater(seen["machine"]["disk_free_gb"], 0)
+
+    def test_the_local_network_may_read_but_not_add_projects(self):
+        elsewhere = {"Host": "192.168.1.20:%d" % self.port}
+        self.assertEqual(self.get("/api/ping", elsewhere)[0], 403, "closed to other devices unless it was opened")
+        dashboard.State.lan = True
+        self.addCleanup(setattr, dashboard.State, "lan", False)
+        self.assertEqual(self.get("/api/ping", elsewhere)[0], 200)
+        self.assertEqual(self.get("/api/state", elsewhere)[0], 200)
+        self.assertEqual(self.get("/api/ping", dict(elsewhere, Origin="http://example.com"))[0], 403, "a page from another site is asking")
+        request = urllib.request.Request("http://127.0.0.1:%d/api/watch?repo=%s" % (self.port, urllib.parse.quote(self.other.root)),
+                                         headers=elsewhere, method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(request, timeout=10)
+        self.assertEqual(refused.exception.code, 403, "only this machine may add a project")
+        refused.exception.close()
+
     def test_same_folder_name_gets_distinct_keys(self):
         twin = Repo()
         self.addCleanup(twin.close)
@@ -578,6 +605,24 @@ class EnsureTests(unittest.TestCase):
         self.assertNotEqual(after["pid"], first["pid"])
         self.assertEqual(self.served_from(after), os.path.realpath(os.path.join(self.copies["first"], "scripts")))
         self.assertIn(os.path.realpath(self.repo.root), [os.path.realpath(r) for r in after["repos"]], "keeps what it showed")
+
+    def test_opening_it_to_the_local_network_restarts_it_and_gives_that_address(self):
+        first = self.ensure("first", self.repo.root)
+        self.assertFalse(first.get("lan"))
+        self.assertNotIn("lan:", self.said)
+        env = dict(os.environ, XDG_STATE_HOME=os.path.join(self.base, "state"))
+        script = os.path.join(self.copies["first"], "scripts", "dashboard.py")
+        subprocess.run([sys.executable, script, "lan", "on"], env=env, check=True, stdout=subprocess.PIPE, timeout=30)
+        opened = self.ensure("first")
+        self.assertTrue(opened["lan"])
+        self.assertNotEqual(opened["pid"], first["pid"], "it has to start again to listen on the network")
+        self.assertRegex(self.said, r"\nlan: http://\S+:%d/\n" % self.port)
+        self.assertTrue(self.said.startswith("http://127.0.0.1:%d/\n" % self.port), "the first line stays the address on this machine")
+        self.assertIn(os.path.realpath(self.repo.root), [os.path.realpath(r) for r in opened["repos"]], "keeps what it showed")
+        subprocess.run([sys.executable, script, "lan", "off"], env=env, check=True, stdout=subprocess.PIPE, timeout=30)
+        closed = self.ensure("first")
+        self.assertFalse(closed["lan"])
+        self.assertNotIn("lan:", self.said)
 
     def test_ensure_names_the_checkouts_a_merge_left_behind(self):
         side = os.path.join(self.repo.base, "side-001")

@@ -5,9 +5,12 @@
   python3 dashboard.py ensure [--port P] [repo ...]   沒在跑就在背景啟動，把這些 repo 加進去，印出網址
   python3 dashboard.py serve  [--port P] [repo ...]   在前景執行伺服器
   python3 dashboard.py state  <repo>                  把一個項目的資料印成 JSON 就結束
+  python3 dashboard.py lan on|off                     讓同一個區域網的其他裝置也打得開，或關回只有本機
 
 埠號：--port，沒給就看環境變數 STEER_DASHBOARD_PORT，再沒有就是 4777。
-只綁 127.0.0.1，Host 或 Origin 不是本機的請求一律拒絕。
+預設只綁 127.0.0.1，Host 或 Origin 不是本機的請求一律拒絕。`lan on` 之後改綁所有網路介面：同一個區域網裡
+誰都看得到每個項目的文件和代碼差異，沒有密碼，只在信得過的網路開。這個選擇記在狀態資料夾，下一次 `ensure`
+會照它重新啟動伺服器，並多印一行 `lan: <網址>`。把項目加進來的請求照舊只收本機的。
 
 顯示哪些項目：命令列給的 repo 和之後用 `ensure` 加進來的，加上 Orca 列出的每個
 git repo（`orca repo list --json`），再加上伺服器啟動時所在的 repo。只有帶
@@ -22,6 +25,7 @@ XDG_STATE_HOME 就在它底下），伺服器重新啟動後還在。
 worktree 就印一行 `left over: <路徑> (merged; clear it: <命令>)`，裡面還有程序時改印是哪些程序；每有一條
 還沒合併的票的分支或有東西的 worktree 就印一行
 `in progress: <路徑> (<票號 票名, 狀態>; last commit <多久前>; <幾個沒提交的檔>; last review: <最後一行審查>)`。`state` 印 JSON。
+頁面另外顯示這台機器的磁碟、記憶體，和 heavy.py 那條隊伍裡誰在跑、誰在等（/api/machine）。
 頁面本身是 ../assets/dashboard.{html,css,js}。
 讀 git 時不上鎖，所以不會改變任何 worktree 的狀態。
 只用 Python 3.9 以上的標準函式庫。
@@ -50,6 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import clear_worktree  # noqa: E402
 import docs_check  # noqa: E402
+import heavy  # noqa: E402
 
 APP = "steer-dashboard"
 DEFAULT_PORT = 4777
@@ -69,7 +74,7 @@ PAGE_FILES = ("dashboard.html", "dashboard.css", "dashboard.js")
 def source_hash(home=HERE):
     """Hash of the files a copy of this script serves from; home is that copy's scripts folder."""
     digest = hashlib.sha1()
-    for path in [os.path.join(home, "dashboard.py"), os.path.join(home, "docs_check.py")] + [
+    for path in [os.path.join(home, "dashboard.py"), os.path.join(home, "docs_check.py"), os.path.join(home, "heavy.py")] + [
             os.path.join(os.path.dirname(home), "assets", name) for name in PAGE_FILES]:
         try:
             with open(path, "rb") as handle:
@@ -553,11 +558,52 @@ class State(object):
     reading = threading.Lock()  # held while the projects are being read
     started = 0.0
     last = None
+    lan = False  # whether this server answers other devices on the local network
+    machine = (0.0, None)  # when the machine was last looked at, and what was seen
 
 
 def saved_path(port):
     base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
     return os.path.join(base, APP, "repos-%d.json" % port)
+
+
+def lan_file():
+    return os.path.join(os.path.dirname(saved_path(0)), "lan")
+
+
+def lan_wanted():
+    try:
+        with open(lan_file()) as handle:
+            return handle.read().strip() == "on"
+    except OSError:
+        return False
+
+
+def lan_address():
+    """This machine's address on the local network, or its name when that cannot be told.
+
+    Only home and office ranges count: a VPN or proxy puts its own interface first, and the address the
+    system would route through is then one no other device can reach."""
+    found = []
+    try:
+        out = subprocess.run(["ifconfig"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5).stdout.decode("utf-8", "replace")
+        found = re.findall(r"\binet (?:addr:)?(\d+\.\d+\.\d+\.\d+)", out)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for prefix in (r"192\.168\.", r"10\.", r"172\.(1[6-9]|2\d|3[01])\."):
+        for address in found:
+            if re.match(prefix, address):
+                return address
+    return socket.gethostname()
+
+
+def machine_state():
+    """Disk, memory and the line of heavy jobs; looked at no more than once every few seconds."""
+    at, seen = State.machine
+    if seen is None or time.time() - at > 4:
+        seen = heavy.status()
+        State.machine = (time.time(), seen)
+    return seen
 
 
 def load_saved(path):
@@ -704,15 +750,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def local_only(self):
-        """Refuse DNS rebinding and cross-site requests: Host, and Origin when present, must be this machine."""
+    def local_only(self, reading=False):
+        """Refuse DNS rebinding and cross-site requests: Host, and Origin when present, must be this machine.
+
+        With the local network let in, a request that only reads may name this machine any way it likes,
+        as long as a page from another site is not the one asking."""
         port = self.server.server_address[1]
         allowed = set(["127.0.0.1:%d" % port, "localhost:%d" % port])
-        origin = self.headers.get("Origin")
-        if self.headers.get("Host", "") not in allowed or (origin and origin.split("//", 1)[-1] not in allowed):
+        host, origin = self.headers.get("Host", ""), self.headers.get("Origin")
+        if State.lan and reading:
+            fine = host.endswith(":%d" % port) and (not origin or origin.split("//", 1)[-1] == host)
+        else:
+            fine = host in allowed and (not origin or origin.split("//", 1)[-1] in allowed)
+        if not fine:
             self.send(403, "forbidden", "text/plain; charset=utf-8")
-            return False
-        return True
+        return fine
 
     def do_POST(self):
         if not self.local_only():
@@ -728,7 +780,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, "not found", "text/plain; charset=utf-8")
 
     def do_GET(self):
-        if not self.local_only():
+        if not self.local_only(reading=True):
             return
         url = urllib.parse.urlparse(self.path)
         parts = [urllib.parse.unquote(p) for p in url.path.split("/") if p]
@@ -741,7 +793,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(204, b"", "image/x-icon")
             if parts == ["api", "ping"]:
                 return self.send(200, json.dumps({"app": APP, "pid": os.getpid(), "source": SOURCE_HASH, "home": HERE,
-                                                  "repos": list(State.extra)}))
+                                                  "repos": list(State.extra), "lan": State.lan}))
+            if parts == ["api", "machine"]:
+                return self.send(200, json.dumps(machine_state(), ensure_ascii=False))
             if parts == ["api", "state"]:
                 # ?last=1 is for a page that has nothing to show yet: it asks again right after for the present state
                 last = "last" in urllib.parse.parse_qs(url.query)
@@ -839,6 +893,11 @@ def ago(seconds):
     return "just now"
 
 
+def print_lan(port):
+    if lan_wanted():
+        print("lan: http://%s:%d/" % (lan_address(), port))
+
+
 def print_unfinished(repos):
     """Name what an earlier conversation left in this repo, here, where every conversation starts.
 
@@ -911,7 +970,7 @@ def cmd_ensure(port, repos):
     asked = list(repos)
     info = ping(port)
     launcher = os.path.abspath(__file__)
-    if info and info.get("app") == APP and stale(info):
+    if info and info.get("app") == APP and (stale(info) or bool(info.get("lan")) != lan_wanted()):
         theirs = os.path.join(info.get("home") or "", "dashboard.py")
         if info.get("home") and os.path.isfile(theirs):
             launcher = theirs  # its own copy was updated in place: it stays the one that serves
@@ -932,6 +991,7 @@ def cmd_ensure(port, repos):
     if info and info.get("app") == APP:
         show(url, repos)
         print(url)
+        print_lan(port)
         print_unfinished(asked)
         return 0
     if port_busy(port):
@@ -945,6 +1005,7 @@ def cmd_ensure(port, repos):
         if ping(port):
             show(url, repos)
             print(url)
+            print_lan(port)
             print_unfinished(asked)
             return 0
         time.sleep(0.2)
@@ -953,7 +1014,8 @@ def cmd_ensure(port, repos):
 
 
 def cmd_serve(port, repos):
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)  # first: one that gets no port must not touch the saved list
+    State.lan = lan_wanted()
+    server = ThreadingHTTPServer(("0.0.0.0" if State.lan else "127.0.0.1", port), Handler)  # first: one that gets no port must not touch the saved list
     State.saved = saved_path(port)
     State.extra = [repo_root(r) or os.path.realpath(r) for r in repos]
     State.extra += [r for r in load_saved(State.saved) if r not in State.extra]
@@ -977,7 +1039,14 @@ def main(argv=None):
         part.add_argument("--port", type=int)
         part.add_argument("repos", nargs="*")
     sub.add_parser("state").add_argument("repo")
+    sub.add_parser("lan").add_argument("switch", choices=["on", "off"])
     args = parser.parse_args(argv)
+    if args.cmd == "lan":
+        os.makedirs(os.path.dirname(lan_file()), exist_ok=True)
+        with open(lan_file(), "w") as handle:
+            handle.write(args.switch + "\n")
+        print("lan: %s (the next `ensure` restarts the dashboard this way)" % args.switch)
+        return 0
     if args.cmd == "ensure":
         return cmd_ensure(port_of(args), args.repos)
     if args.cmd == "serve":

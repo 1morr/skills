@@ -392,3 +392,16 @@ caption .hint { margin: 2px 0 2px; } .next-box > .hint { margin-top: 6px; }
   .issue-board th, .issue-board td { display: block; width: auto; border: 0; padding: 0; } .issue-board tr.issue { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; }
   .issue-board .c-text { grid-column: 1 / -1; grid-row: 1; } .issue-board .c-from, .issue-board .c-where { width: auto; }
 }
+/* this machine: disk, memory and the line of heavy jobs */
+.machine:empty { display: none; }
+.machine { margin-top: 34px; max-width: 1000px; }
+.machine h2 { font-size: 16px; font-weight: 800; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
+.machine-left { display: inline-flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--small); font-weight: 400; color: var(--soft); }
+.machine-left span { display: inline-flex; gap: .35em; align-items: center; } .machine-left .low { color: var(--bad); font-weight: 700; }
+.machine h3 { font-size: var(--small); font-weight: 700; color: var(--soft); margin-top: 12px; }
+.machine .calm { margin-top: 8px; }
+.jobs { list-style: none; padding: 0; margin: 0; } ol.jobs { counter-reset: job; }
+.jobs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: .45em 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+ol.jobs li { grid-template-columns: 1.6em minmax(0, 1fr) auto; } ol.jobs li::before { counter-increment: job; content: counter(job) "."; color: var(--soft); }
+.job-label { overflow-wrap: anywhere; } .job-meta { color: var(--soft); font-size: var(--small); white-space: nowrap; }
+@media (max-width: 640px) { .jobs li, ol.jobs li { grid-template-columns: minmax(0, 1fr); } ol.jobs li::before { content: none; } .job-meta { white-space: normal; } }

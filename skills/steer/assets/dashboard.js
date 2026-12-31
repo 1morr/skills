@@ -129,7 +129,7 @@
     var said = { "front-matter": q ? "檔頭有一行讀不懂：" + q : "檔案開頭少了用 --- 包住的檔頭", "ticket-status": "狀態寫的是「" + (q || "") + "」，要是 todo、doing、review、done、dropped 其中一個",
       "ticket-name": "檔名要是「三位數字-英文短名.md」", "decision-name": "檔名要是「四位數字-英文短名.md」", "ticket-section": "少了「" + (q || "").replace("## ", "") + "」這一段，或是空的",
       "title": "沒有標題（# 開頭的那一行）", "ticket-duplicate": "票號和另一張票重複", "decision-duplicate": "決定的編號重複", "decision-status": "狀態要是 accepted 或 superseded",
-      "decision-who": "誰定的（decided-by）要是 you、together、agent 其中一個", "decision-ratified": "追認（ratified）要是 yes 或 no", "review-format": "reviewed 要是一個 commit 編號，或 no",
+      "decision-who": "誰定的（decided-by）要是 you、together、agent 其中一個", "decision-ratified": "追認（ratified）要是 yes 或 no", "review-format": "reviewed 要是一個 commit 編號，或 no", "issue-archive": "封存檔只放已結案的問題",
       "issue-heading": "問題的標題要寫成「## 編號: 哪裡不對」：" + q, "issue-status": "問題的狀態要是 open、fixed、closed 其中一個", "issue-from": "問題是誰提的（from）要是 you 或 agent", "issue-duplicate": "問題的編號重複",
       "status-missing": "找不到現況檔 docs/STATUS.md", "status-section": "現況檔少了固定的標題「" + (q || "").replace("## ", "") + "」" }[f.code];
     return said || m;
@@ -970,6 +970,36 @@
     return h("div", { class: "sub" }, h("h1", {}, pname(p)), h("div", { class: "sub-intro", html: p.intro }), h("nav", { class: "tabs", "aria-label": p.name }, tab("progress", "進度"), tab("overview", "總覽"), p.tickets.some(function (t) { return t.feature; }) ? tab("features", "功能") : null, p.product ? tab("product", "產品") : null, tab("architecture", "架構"), p.glossary ? tab("glossary", "詞彙") : null, p.research ? tab("research", "調查") : null, tab("workflow", "流程"),
       tab("decisions", "決定" + (pendingDecisions(p).length ? "（" + pendingDecisions(p).length + "）" : "")), tab("changelog", "變更紀錄"), tab("retros", "回顧"), tab("graph", "commit 圖")));
   }
+  // This machine: what is left of it, and the one line every heavy job waits in. All projects share it, so it is not
+  // part of any project's data: it is asked for on its own and redrawn in place, without touching the rest of the page.
+  function lasted(since) {
+    var d = Math.max(0, Date.now() / 1000 - since);
+    return d < 90 ? Math.round(d) + " 秒" : d < 5400 ? Math.round(d / 60) + " 分鐘" : (d / 3600).toFixed(1) + " 小時";
+  }
+  function folderOf(path) { return String(path || "").split("/").filter(Boolean).pop() || ""; }
+  function machineBox(home) {
+    var m = S.machine, box = h("section", { class: "machine", id: "machine", "aria-label": "這台機器" });
+    if (!m) return box;
+    var box0 = m.machine || {}, lowDisk = box0.disk_free_gb !== null && box0.disk_free_gb < 10, lowMem = box0.memory_free_percent !== null && box0.memory_free_percent < 15;
+    var busy = m.running.length || m.waiting.length;
+    if (!home && !busy && !lowDisk && !lowMem) return box;
+    var left = [box0.disk_free_gb !== null ? h("span", { class: lowDisk ? "low" : null }, lowDisk ? mark("warn", 12) : null, "磁碟剩 " + Math.round(box0.disk_free_gb) + " GB") : null,
+      box0.memory_free_percent !== null ? h("span", { class: lowMem ? "low" : null }, lowMem ? mark("warn", 12) : null, "記憶體可用 " + box0.memory_free_percent + "%") : null];
+    var job = function (row, word) { return h("li", {}, h("span", { class: "job-label" }, row.label), h("span", { class: "job-meta" }, (row.cwd ? folderOf(row.cwd) + " · " : "") + word + " " + lasted(row.since))); };
+    add(box, [h("h2", {}, "這台機器", h("span", { class: "machine-left" }, left)),
+      busy ? null : h("p", { class: "calm" }, "沒有吃資源的工作在跑。"),
+      m.running.length ? [h("h3", {}, "正在跑" + (m.slots > 1 ? "（一次放行 " + m.slots + " 個）" : "")), h("ul", { class: "jobs" }, m.running.map(function (row) { return job(row, "跑了"); }))] : null,
+      m.waiting.length ? [h("h3", {}, "排隊中，照先後"), h("ol", { class: "jobs" }, m.waiting.map(function (row) { return job(row, "等了"); }))] : null]);
+    return box;
+  }
+  function lookAtMachine() {
+    fetch("/api/machine").then(function (r) { return r.ok ? r.json() : null; }).then(function (m) {
+      if (!m) return;
+      S.machine = m;
+      var old = document.getElementById("machine");
+      if (old && S.data) old.parentNode.replaceChild(machineBox(route().view === "home"), old);
+    }).catch(function () {});
+  }
   function page(r) {
     var D = S.data, body, latest = 0;
     D.projects.forEach(function (p) { if (p.commits && p.commits[0]) latest = Math.max(latest, p.commits[0].time); });
@@ -977,7 +1007,7 @@
       r.p ? h("span", { class: "top-name" }, r.p.name) : h("span", { class: "top-meta" }, D.projects.length + " 個項目" + (latest ? " · 最後變動 " + ago(latest) : "")),
       D.projects.length ? h("button", { class: "find-open", type: "button", on: { click: function () { finder.open(); } } }, "搜尋", h("kbd", {}, "/")) : null, r.p && D.projects.length > 1 ? switcher(r.p) : null, themeButton());
     if (!D.projects.length) body = h("div", { class: "empty" }, h("h1", {}, "還沒有項目"), h("p", {}, "這裡會列出每一個有 docs/STATUS.md 的 repo。在一個項目裡叫大腦開工，它就會出現在這裡。"));
-    else if (r.view === "home") body = homeList(D.projects);
+    else if (r.view === "home") body = [homeList(D.projects), machineBox(true)];
     else if (r.view === "missing") body = h("p", { class: "missing" }, mark("bad", 12), "找不到這個項目，它可能已經不在清單上。");
     else if (r.p.broken) body = h("p", { class: "missing bad" }, mark("bad", 12), "這個項目讀不出來：" + r.p.broken);
     else if (r.view === "ticket") body = ticketPage(r.p, ticket(r.p, r.arg));
@@ -993,7 +1023,7 @@
     else if (r.view === "workflow") body = workflowPage(r.p);
     else if (r.view === "retros") body = retrosPage(r.p);
     else if (r.view === "architecture") body = architecturePage(r.p);
-    else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), issueRows(r.p), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p),
+    else body = [h("div", { class: "now-grid" }, h("div", {}, needRows([r.p]), issueRows(r.p), tryRows(r.p)), nextBox(r.p)), changesBlock(r.p), board(r.p), workRows(r.p), machineBox(false),
       r.p.paused.length ? h("table", { class: "board plain", "data-at": "暫停中" }, h("caption", {}, "暫停中的事"), h("tbody", {}, r.p.paused.map(function (u) { return h("tr", {}, h("td", { html: u })); }))) : null,
       r.p.unverified.length ? h("table", { class: "board plain", "data-at": "還沒驗證" }, h("caption", {}, "還沒驗證的事"), h("tbody", {}, r.p.unverified.map(function (u) { return h("tr", {}, h("td", { class: "c-mark" }, mark("warn", 12)), h("td", { html: u })); }))) : null, problems(r.p)];
     return [top, S.error ? h("p", { class: "offline", role: "alert" }, mark("bad", 12), S.error) : null,
@@ -1028,6 +1058,7 @@
       var news = !S.error; S.error = "連不上 dashboard 的伺服器，畫面停在上一次讀到的內容。請大腦重新啟動它。";
       if (news && S.data) draw(true); else if (!S.data) document.getElementById("app").textContent = S.error;
     }).finally(function () { setTimeout(poll, first && S.data ? 0 : 4000); });
+    lookAtMachine();
   }
   try { var saved = localStorage.getItem(THEME_KEY); if (saved) document.documentElement.setAttribute("data-theme", saved); } catch (e) {}
   window.addEventListener("hashchange", function () { draw(false); });
