@@ -7,23 +7,30 @@
   python3 heavy.py slots <N>                           改成同時放行 N 個（記在狀態資料夾裡，之後都照它）
 
 標籤寫給人看：哪個項目、哪張票、在跑什麼，例如「播放器 票 075：完整檢查」。
-每個項目、每段對話、每個 worker 用的是同一條隊伍：狀態放在 ~/.local/state/steer-heavy/
-（有設 XDG_STATE_HOME 就在它底下；STEER_HEAVY_DIR 可以另外指定，測試用）。
+每個項目、每段對話、每個 worker 用的是同一條隊伍：隊伍放在 /tmp/steer-heavy-<uid>/。放在 /tmp 是因為
+關在沙盒裡的 session（例如 Codex 的 worker）寫不了家目錄，寫得了 /tmp；重開機清掉也沒關係，那時沒有人在排。
+STEER_HEAVY_DIR 可以另外指定（測試用）。
 
 run 做的事，依序：
-  1. 登記成在等，照登記的先後輪。等的時候每 30 秒在 stderr 印一行
+  1. 磁碟剩不到 10 GB（STEER_HEAVY_MIN_DISK 可以改，0 是不看）就不排也不跑：印 `disk low: ...`，結束碼 74。
+     看的是現在這個資料夾和家目錄所在的磁碟。輪到的時候再看一次。
+  2. 登記成在等，照登記的先後輪。等的時候每 30 秒在 stderr 印一行
      `waiting for: <正在跑的標籤> (<它跑了多久>)`，那是在排隊，不是卡住。等超過 --wait（預設 120 分鐘）
      就印 `gave up after <N> min`，命令沒有跑，結束碼 75。
-  2. 輪到了，可用的記憶體低於 15% 就再等（STEER_HEAVY_MIN_FREE 可以改；最多等 10 分鐘，之後照跑並印一行）。
-  3. 跑命令。命令自己的時間上限寫在 `--` 後面（例如 `-- timeout 600 make test`）：排隊的時間不算在裡面。
-  4. 這個行程收到 TERM 或 INT 時，連同命令開出來的子行程一起停掉，位子馬上讓出來。
+     隊伍的資料夾寫不進去（沙盒連 /tmp 也擋）就印 `cannot join the line: ...`，命令沒有跑，結束碼 73。
+  3. 輪到了，可用的記憶體低於 15% 就再等（STEER_HEAVY_MIN_FREE 可以改；最多等 10 分鐘，之後照跑並印一行）。
+  4. 跑命令。命令自己的時間上限寫在 `--` 後面（例如 `-- timeout 600 make test`）：排隊的時間不算在裡面。
+  5. 這個行程收到 TERM 或 INT 時，連同命令開出來的子行程一起停掉，位子馬上讓出來。
+
+結束碼 73、74、75 都表示命令沒有跑，其餘是命令自己的結束碼。
 
 已經在一個 run 裡面的命令再叫 run（例如包在裡面的 commit 觸發了也會排隊的檢查），直接跑、不再排：
 自己等自己永遠等不到。
 
-同時放行幾個：`slots` 設過就照它，否則看環境變數 STEER_HEAVY_SLOTS，再沒有就是 1。
+同時放行幾個：`slots` 設過就照它（記在 ~/.local/state/steer-heavy/slots，有設 XDG_STATE_HOME 就在它底下），
+否則看環境變數 STEER_HEAVY_SLOTS，再沒有就是 1。
 行程死掉時位子由作業系統收回（檔案鎖），不會留下佔著位子的死紀錄。
-每個位子是狀態資料夾裡的一個 `slot-<n>.lock`，正在跑的把自己的標籤寫在裡面。
+每個位子是隊伍資料夾裡的一個 `slot-<n>.lock`，正在跑的把自己的標籤寫在裡面。
 
 輸出：status 印三段——`running:` 每個正在跑的一行 `<標籤> | <資料夾> | <跑了多久>`，`waiting:` 照先後一行一個，
 `machine: disk free <N> GB, memory free <N>%`；沒有就寫 `(none)`。--json 印
@@ -45,19 +52,26 @@ POLL = float(os.environ.get("STEER_HEAVY_POLL") or 2)  # seconds between two loo
 SAY_EVERY = 30.0      # seconds between two "waiting for" lines
 MEMORY_PATIENCE = 600  # seconds to wait for memory before running anyway
 HELD = "STEER_HEAVY_HELD"
-GAVE_UP = 75  # EX_TEMPFAIL: the line did not move in time; try again later
+CANNOT_JOIN = 73  # EX_CANTCREAT: this session may not write where the line lives
+DISK_LOW = 74     # EX_IOERR: too little disk left to start
+GAVE_UP = 75      # EX_TEMPFAIL: the line did not move in time; try again later
 
 
 def state_dir():
-    base = os.environ.get("STEER_HEAVY_DIR")
-    if not base:
-        base = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "steer-heavy")
-    os.makedirs(base, exist_ok=True)
+    """Where the line lives. Every session of this user can write /tmp, also a sandboxed one that cannot write the home folder."""
+    base = os.environ.get("STEER_HEAVY_DIR") or "/tmp/steer-heavy-%d" % os.getuid()
+    os.makedirs(base, mode=0o700, exist_ok=True)
     return base
 
 
-def slots(base):
-    for source in (lambda: open(os.path.join(base, "slots")).read(), lambda: os.environ.get("STEER_HEAVY_SLOTS") or ""):
+def settings_dir():
+    """Where `slots` is remembered across restarts."""
+    return os.environ.get("STEER_HEAVY_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "steer-heavy")
+
+
+def slots():
+    for source in (lambda: open(os.path.join(settings_dir(), "slots")).read(), lambda: os.environ.get("STEER_HEAVY_SLOTS") or ""):
         try:
             count = int(source().strip())
             if count >= 1:
@@ -126,16 +140,26 @@ def take(base, index):
     return handle
 
 
+def locked(path):
+    """Whether someone holds this slot. Opens read-only, so a session that may not write here can still look."""
+    try:
+        handle = open(path, encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        handle.close()
+    return False
+
+
 def running(base):
     """What holds a slot right now. A slot nobody locks is free, whatever was last written in it."""
     rows = []
     for name in sorted(os.listdir(base)):
-        found = re.match(r"slot-(\d+)\.lock$", name)
-        if not found:
-            continue
-        handle = take(base, int(found.group(1)))
-        if handle is not None:
-            handle.close()
+        if not re.match(r"slot-(\d+)\.lock$", name) or not locked(os.path.join(base, name)):
             continue
         row = read(os.path.join(base, name))
         rows.append(row if row is not None else {"label": "a command that has just started", "pid": 0, "since": time.time()})
@@ -165,10 +189,33 @@ def machine():
     return {"disk_free_gb": disk, "memory_free_percent": memory_free_percent()}
 
 
+def disk_short():
+    """(free GB, wanted GB, path) when this folder's disk or the home disk is below the floor, else None."""
+    want = float(os.environ.get("STEER_HEAVY_MIN_DISK") or 10)
+    for path in (os.getcwd(), os.path.expanduser("~")):
+        try:
+            free = shutil.disk_usage(path).free / 1e9
+        except OSError:
+            continue
+        if free < want:
+            return free, want, path
+    return None
+
+
+def refuse_for_disk():
+    short = disk_short()
+    if short is None:
+        return False
+    free, want, path = short
+    say("disk low: %.1f GB free on the disk of %s, wants %g GB (STEER_HEAVY_MIN_DISK)" % (free, path, want))
+    say("the command was not run. Free space first (worktrees already merged, build caches), or ask the user; then run it again.")
+    return True
+
+
 def status(base=None):
     base = base or state_dir()
     keep = ("label", "cwd", "pid", "since")
-    return {"slots": slots(base), "running": [dict((k, row.get(k)) for k in keep) for row in running(base)],
+    return {"slots": slots(), "running": [dict((k, row.get(k)) for k in keep) for row in running(base)],
             "waiting": [dict((k, row.get(k)) for k in keep) for row in waiting(base)], "machine": machine()}
 
 
@@ -193,9 +240,18 @@ def sign(held, me):
 def run(label, command, minutes=120.0):
     if os.environ.get(HELD):
         return subprocess.call(command)
-    base = state_dir()
+    if refuse_for_disk():
+        return DISK_LOW
     me = {"label": label, "cwd": os.getcwd(), "pid": os.getpid(), "since": time.time()}
-    ticket = os.path.join(base, "wait-%d.json" % os.getpid())
+    try:
+        base = state_dir()
+        ticket = os.path.join(base, "wait-%d.json" % os.getpid())
+        write(ticket, me)
+    except OSError as error:
+        say("cannot join the line: %s" % error)
+        say("the command was not run: this session may not write where the line lives. "
+            "Tell whoever dispatched you; they can run the command for you, or let this session write that folder.")
+        return CANNOT_JOIN
     child = []
 
     def stop(signum, _frame):
@@ -212,11 +268,10 @@ def run(label, command, minutes=120.0):
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    write(ticket, me)
     held, index, said = None, None, 0.0
     try:
         while held is None:
-            count = slots(base)
+            count = slots()
             ahead = [row["pid"] for row in waiting(base)]
             rank = ahead.index(os.getpid()) if os.getpid() in ahead else 0
             if rank < count:
@@ -251,6 +306,8 @@ def run(label, command, minutes=120.0):
                 say("waiting for: memory (%d%% free, wants %d%%)" % (free, low))
                 said = time.time()
             time.sleep(POLL)
+        if refuse_for_disk():  # whoever ran before may have filled it
+            return DISK_LOW
         me["since"] = time.time()
         sign(held, me)
         process = subprocess.Popen(command, env=dict(os.environ, **{HELD: label or "1"}), start_new_session=True)
@@ -282,7 +339,11 @@ def main(argv):
                 say("heavy: command not found: %s" % command[0])
                 return 127
     if argv and argv[0] == "status" and argv[1:] in ([], ["--json"]):
-        now = status()
+        try:
+            now = status()
+        except OSError as error:
+            say("cannot read the line: %s" % error)
+            return CANNOT_JOIN
         if argv[1:]:
             print(json.dumps(now, ensure_ascii=False))
             return 0
@@ -296,7 +357,8 @@ def main(argv):
         print("machine: disk free %s GB, memory free %s%%" % (box["disk_free_gb"], box["memory_free_percent"]))
         return 0
     if len(argv) == 2 and argv[0] == "slots" and argv[1].isdigit() and int(argv[1]) >= 1:
-        with open(os.path.join(state_dir(), "slots"), "w") as handle:
+        os.makedirs(settings_dir(), exist_ok=True)
+        with open(os.path.join(settings_dir(), "slots"), "w") as handle:
             handle.write(argv[1] + "\n")
         print("slots: %s" % argv[1])
         return 0

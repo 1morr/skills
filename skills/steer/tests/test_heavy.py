@@ -3,6 +3,7 @@
 usage: python3 -m unittest discover -s skills/steer/tests
 Each test gets its own state folder, so nothing here waits behind real work.
 """
+import importlib.util
 import json
 import os
 import shutil
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HEAVY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "heavy.py")
 
@@ -20,7 +22,7 @@ class HeavyTests(unittest.TestCase):
     def setUp(self):
         self.base = tempfile.mkdtemp(prefix="heavy-test-")
         self.log = os.path.join(self.base, "log.txt")
-        self.env = dict(os.environ, STEER_HEAVY_DIR=os.path.join(self.base, "state"), STEER_HEAVY_POLL="0.1", STEER_HEAVY_MIN_FREE="0")
+        self.env = dict(os.environ, STEER_HEAVY_DIR=os.path.join(self.base, "state"), STEER_HEAVY_POLL="0.1", STEER_HEAVY_MIN_FREE="0", STEER_HEAVY_MIN_DISK="0")
         self.env.pop("STEER_HEAVY_HELD", None)
         self.env.pop("STEER_HEAVY_SLOTS", None)
         self.started = []
@@ -167,6 +169,68 @@ class HeavyTests(unittest.TestCase):
         with open(os.path.join(self.env["STEER_HEAVY_DIR"], "slot-0.lock"), encoding="utf-8") as lock:
             self.assertEqual(json.load(lock)["label"], "signed job")
         first.terminate()
+
+    def load(self):
+        spec = importlib.util.spec_from_file_location("heavy_under_test", HEAVY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_too_little_disk_refuses_before_joining_the_line(self):
+        done = self.heavy("run", "big build", "--", "sh", "-c", self.note("ran"), STEER_HEAVY_MIN_DISK="99999999")
+        self.assertEqual((done.returncode, self.lines()), (74, []))
+        self.assertIn(b"disk low:", done.stderr)
+        self.assertIn(b"was not run", done.stderr)
+        self.assertEqual(self.status()["waiting"], [], "it never joined the line")
+
+    def test_the_disk_is_looked_at_again_when_its_turn_comes(self):
+        module = self.load()
+        looks = []
+
+        def short_the_second_time():
+            looks.append(1)
+            return (1.0, 10.0, "/somewhere") if len(looks) > 1 else None
+
+        handlers = [(number, signal.getsignal(number)) for number in (signal.SIGTERM, signal.SIGINT)]
+        try:
+            with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(module, "disk_short", short_the_second_time):
+                code = module.run("filled meanwhile", ["sh", "-c", self.note("ran")])
+        finally:
+            for number, handler in handlers:
+                signal.signal(number, handler)
+        self.assertEqual((code, self.lines(), len(looks)), (74, [], 2))
+        self.assertEqual(self.status()["running"], [], "it gave the place back")
+
+    def test_a_line_it_may_not_write_says_so_and_does_not_run(self):
+        blocker = os.path.join(self.base, "a-file")
+        with open(blocker, "w") as handle:
+            handle.write("not a folder")
+        done = self.heavy("run", "sandboxed", "--", "sh", "-c", self.note("ran"), STEER_HEAVY_DIR=os.path.join(blocker, "state"))
+        self.assertEqual((done.returncode, self.lines()), (73, []))
+        self.assertIn(b"cannot join the line:", done.stderr)
+        self.assertNotIn(b"Traceback", done.stderr)
+
+    def test_status_works_where_the_line_is_read_only(self):
+        first = self.start("visible job", "sleep 5")
+        self.until(lambda: len(self.status()["running"]) == 1, "the job starting")
+        folder = self.env["STEER_HEAVY_DIR"]
+        lock = os.path.join(folder, "slot-0.lock")
+        os.chmod(lock, 0o400)
+        os.chmod(folder, 0o500)
+        try:
+            self.assertEqual([row["label"] for row in self.status()["running"]], ["visible job"])
+        finally:
+            os.chmod(folder, 0o700)
+            os.chmod(lock, 0o600)
+        first.terminate()
+
+    def test_the_line_lives_where_a_sandboxed_session_can_write(self):
+        module = self.load()
+        env = dict((key, value) for key, value in os.environ.items() if key != "STEER_HEAVY_DIR")
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(module.os, "makedirs") as made:
+            where = module.state_dir()
+        self.assertEqual(where, "/tmp/steer-heavy-%d" % os.getuid())
+        self.assertEqual(made.call_args[0][0], where)
 
     def test_anything_else_prints_the_usage(self):
         for args in ([], ["run", "label"], ["run", "label", "true"], ["run", "label", "--wait", "soon", "--", "true"], ["slots", "0"], ["status", "--loud"]):
